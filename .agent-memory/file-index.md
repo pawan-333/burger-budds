@@ -3,7 +3,7 @@ Verified from targeted source inspection on 2026-10-23; working tree includes un
 PLAN.md · implementation source of truth; task IDs and order · verified@2026-10-23
 progress.md · phase history, defaults, remaining work; not proof of validation · verified@2026-10-23
 package.json · Next.js 15.5.27, React 19.3, TypeScript, Tailwind, Supabase; scripts · verified@2026-10-23
-src/lib/server-db.ts · getMenuBundle, parallel catalog reads, per-render cache; legacy fallback · verified@2026-10-23
+src/lib/server-db.ts · getMenuBundle, parallel catalog reads, standard addons, legacy fallback · verified@2026-12-03
 src/types/database.ts · outlet/menu/order types; read relevant slices only · verified@2026-10-23
 src/lib/outlet-hours.ts · India-time schedule and manual-pause checks · verified@2026-10-23
 src/lib/access.ts · scoped server authorization; new and legacy memberships · verified@2026-10-23

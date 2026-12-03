@@ -68,6 +68,22 @@ test('unknown or duplicate customisations are rejected', () => {
   assert.throws(() => price({ ...params, cartItems: [{ itemId: 'burger', qty: 1, variantId: 'other' }] }), /variant/);
   for (const addonIds of [['other'], ['cheese', 'cheese']]) assert.throws(() => price({ ...params, cartItems: [{ itemId: 'burger', qty: 1, addonIds }] }), /add-on/);
 });
+test('addon group max_select bounds allow up to limit and reject excess selections', () => {
+  const multiItem = {
+    ...item,
+    variants: [],
+    addon_groups: [
+      { id: 'g1', min_select: 0, max_select: 1, addons: [{ id: 'fries-s', price: 119 }, { id: 'fries-l', price: 139 }] },
+      { id: 'g2', min_select: 0, max_select: 2, addons: [{ id: 'cola', price: 99 }, { id: 'mint', price: 109 }] },
+    ],
+  };
+  const valid = price({ ...params, menuItems: [multiItem], cartItems: [{ itemId: 'burger', qty: 1, addonIds: ['fries-s', 'cola', 'mint'] }] });
+  assert.equal(valid.itemTotal, 427);
+  assert.throws(
+    () => price({ ...params, menuItems: [multiItem], cartItems: [{ itemId: 'burger', qty: 1, addonIds: ['fries-s', 'fries-l'] }] }),
+    /required add-ons/
+  );
+});
 test('expired and future coupons cannot discount an order', () => {
   const coupon = { code: 'SAVE', is_active: true, type: 'flat', value: 80, min_order: 0 };
   for (const dates of [{ ends_at: '2000-01-01' }, { starts_at: '2099-01-01' }]) assert.equal(price({ ...params, coupons: [{ ...coupon, ...dates }], couponCode: 'SAVE' }).discount, 0);

@@ -376,6 +376,11 @@ export default function CheckoutPage() {
                                 {line.addons.map((a) => a.name).join(", ")}
                               </p>
                             )}
+                            {line.note && (
+                              <p className="text-xs font-semibold text-brand-secondary mt-0.5">
+                                Note: {line.note}
+                              </p>
+                            )}
                             <p className="text-xs font-bold text-text-secondary mt-0.5">
                               ₹{unitPrice} each
                             </p>

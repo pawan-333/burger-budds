@@ -8,6 +8,7 @@ import {
   Outlet,
   Category,
   MenuItem,
+  AddonGroup,
   Coupon,
   OrderRecord,
   OrderStatus,
@@ -23,6 +24,88 @@ import {
 } from "@/lib/seed-data";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import badagaonMenu from "@/lib/data/badagaon-menu.json";
+
+const STANDARD_ADDON_SPECS: Array<{
+  key: string;
+  name: string;
+  min_select: number;
+  max_select: number;
+  addons: Array<{ id: string; name: string; price: number }>;
+}> = [
+  {
+    key: "bb-addon-fries",
+    name: "Addon Fries",
+    min_select: 0,
+    max_select: 1,
+    addons: [
+      { id: "bb-addon-small-fries", name: "Small Fries", price: 119 },
+      { id: "bb-addon-large-fries", name: "Large Fries", price: 139 },
+    ],
+  },
+  {
+    key: "bb-addon-shake",
+    name: "Addon Shake",
+    min_select: 0,
+    max_select: 1,
+    addons: [
+      { id: "bb-addon-cold-coffee-shake", name: "Cold Coffee Shake", price: 179 },
+      { id: "bb-addon-oreo-shake", name: "Oreo Shake", price: 189 },
+    ],
+  },
+  {
+    key: "bb-addons-extras",
+    name: "Addons",
+    min_select: 0,
+    max_select: 1,
+    addons: [
+      { id: "bb-addon-choco-lava-cake", name: "Choco Lava Cake", price: 119 },
+      { id: "bb-addon-extra-dip", name: "Extra Dip", price: 30 },
+      { id: "bb-addon-extra-cheese", name: "Extra Cheese", price: 30 },
+      { id: "bb-addon-extra-cheese-burst", name: "Extra Cheese Burst", price: 89 },
+    ],
+  },
+  {
+    key: "bb-addon-beverages",
+    name: "Addon Beverages",
+    min_select: 0,
+    max_select: 2,
+    addons: [
+      { id: "bb-addon-cola-mojito", name: "Cola Mojito", price: 99 },
+      { id: "bb-addon-mint-mojito", name: "Mint Mojito", price: 109 },
+    ],
+  },
+];
+
+/** Attach shared menu add-on groups to items without duplicating non-matching existing groups. */
+export function withStandardAddons(items: MenuItem[]): MenuItem[] {
+  return items.map((item) => {
+    const existing = Array.isArray(item.addon_groups) ? item.addon_groups : [];
+    const existingNames = new Set(existing.map((g) => g.name.trim().toLowerCase()));
+    const appended: AddonGroup[] = STANDARD_ADDON_SPECS
+      .filter((spec) => !existingNames.has(spec.name.toLowerCase()))
+      .map((spec) => {
+        const groupId = `${spec.key}:${item.id}`;
+        return {
+          id: groupId,
+          item_id: item.id,
+          name: spec.name,
+          min_select: spec.min_select,
+          max_select: spec.max_select,
+          addons: spec.addons.map((addon) => ({
+            id: addon.id,
+            group_id: groupId,
+            name: addon.name,
+            price: addon.price,
+            diet: "veg",
+          })),
+        };
+      });
+    return {
+      ...item,
+      addon_groups: [...existing, ...appended],
+    };
+  });
+}
 
 interface LocalStoreSchema {
   outlet: Outlet;
@@ -195,7 +278,9 @@ async function loadMenuBundle(outletSlug?: string) {
           return {
             outlet: outletData as Outlet,
             categories: activeCategories as Category[],
-            items: resolvedItems.filter((item) => activeCategoryIds.has(item.category_id)) as MenuItem[],
+            items: withStandardAddons(
+              resolvedItems.filter((item) => activeCategoryIds.has(item.category_id)) as MenuItem[]
+            ),
             coupons: allowLegacyCoupons
               ? ((coupons || []).filter(c => (!c.outlet_id || c.outlet_id===outletData.id) && (!c.approval_status || c.approval_status === "approved")) as Coupon[])
               : [],
@@ -213,7 +298,7 @@ async function loadMenuBundle(outletSlug?: string) {
     return {
       outlet: BADAGAON_OUTLET,
       categories: structuredClone(badagaonMenu.categories) as Category[],
-      items: structuredClone(badagaonMenu.items) as MenuItem[],
+      items: withStandardAddons(structuredClone(badagaonMenu.items) as MenuItem[]),
       coupons: [],
     };
   }
@@ -221,7 +306,7 @@ async function loadMenuBundle(outletSlug?: string) {
   return {
     outlet: store.outlet,
     categories: store.categories.filter((c) => c.is_active),
-    items: store.items,
+    items: withStandardAddons(store.items),
     coupons: store.coupons.filter((c) => c.is_active),
   };
 }
