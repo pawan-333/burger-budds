@@ -13,15 +13,15 @@ function load(file, modules={}) {
   return scope.exports;
 }
 const pricing=load('src/lib/pricing.ts');
-function route({walletError=true,balance=80,price=139,rpcError=false,cashfreeReady=false}={}) {
+function route({walletError=true,balance=80,price=139,rpcError=false,cashfreeReady=false,outletSlug='test-outlet',coupons=[]}={}) {
   const walletCalls=[],writes=[];
-  const outlet={id:'test-outlet',slug:'test-outlet',name:'Test outlet',lat:26,lng:78,min_order:0,gst_percent:0,platform_fee:9,prep_time_min:25,delivery_radius_km:6,delivery_enabled:true,delivery_fee_rules:{base_fee:29,free_above:199,per_km_above_3km:0}};
+  const outlet={id:'test-outlet',slug:outletSlug,name:'Test outlet',lat:26,lng:78,min_order:0,gst_percent:0,platform_fee:9,prep_time_min:25,delivery_radius_km:6,delivery_enabled:true,delivery_fee_rules:{base_fee:29,free_above:199,per_km_above_3km:0}};
   const item={id:'test-burger',name:'Test burger',price,is_available:true,diet:'veg',variants:[],addon_groups:[]};
   const db={rpc:async(name,args)=>{assert.equal(name,args.order_payload.payment_method==='cashfree'?'create_cashfree_order_atomic':'create_order_atomic');writes.push(args);return rpcError?{data:null,error:new Error('Database unavailable')}:{data:args.order_payload,error:null};}};
   const modules={
     'next/server':{NextResponse:{json:(data,options)=>({data,status:options?.status||200})}},
     crypto:require('node:crypto'),
-    '@/lib/server-db':{getSupabaseAdminClient:()=>db,getInitialStore:()=>({orders:[],idempotencyKeys:{}}),getMenuBundle:async()=>({outlet,items:[item],coupons:[]}),computeDistanceKm:()=>4.5,isPointInPolygon:()=>true},
+    '@/lib/server-db':{getSupabaseAdminClient:()=>db,getInitialStore:()=>({orders:[],idempotencyKeys:{}}),getMenuBundle:async()=>({outlet,items:[item],coupons}),computeDistanceKm:()=>4.5,isPointInPolygon:()=>true},
     '@/lib/pricing':pricing,
     '@/lib/supabase/server':{getVerifiedUser:async()=>({id:'verified-test-user'}),getSupabaseServerClient:async()=>db},
     '@/lib/guest-session':{getGuestOrderHash:async()=>null,publicOrder:({guest_session_hash,...order})=>order},
@@ -79,4 +79,17 @@ test('quote and order both skip unavailable wallet when coins are not requested'
 });
 test('database order failure never returns a successful order',async()=>{
   const result=await route({rpcError:true}).post();assert.equal(result.status,500);
+});
+test('Badagaon order and quote cap automatic 20% discount at 100 and ignore legacy coupons',async()=>{
+  const legacy=[{code:'FLAT129',is_active:true,type:'flat',value:70,min_order:199},{code:'PARTY150',is_active:true,type:'flat',value:150,min_order:599}];
+  const r=route({outletSlug:'burger-budds-badagaon-gwalior',price:225,coupons:legacy});
+  const quote=await r.quote({items:[{itemId:'test-burger',qty:2}],couponCode:'FLAT129'});
+  const placed=await r.post({items:[{itemId:'test-burger',qty:2}],couponCode:'FLAT129'});
+  assert.equal(quote.status,200);assert.equal(quote.data.discount,90);assert.equal(quote.data.couponCode,null);
+  assert.equal(placed.status,201);assert.equal(placed.data.order.discount,90);assert.equal(placed.data.order.coupon_code,null);
+  assert.equal(placed.data.order.grand_total,369);
+
+  const high=await r.post({idempotencyKey:'badagaon-cap',items:[{itemId:'test-burger',qty:3}],couponCode:'PARTY150'});
+  assert.equal(high.status,201);assert.equal(high.data.order.discount,100);assert.equal(high.data.order.coupon_code,null);
+  assert.equal(high.data.order.grand_total,584);
 });

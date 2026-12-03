@@ -10,7 +10,51 @@ export const FREE_DELIVERY_MINIMUM = 199;
 export const AUTO_DISCOUNT_MINIMUM = 299;
 export const AUTO_DISCOUNT_PERCENT = 20;
 export const AUTO_DISCOUNT_MAX = 80;
+export const BADAGAON_OUTLET_SLUG = "burger-budds-badagaon-gwalior";
 export const HANDLING_CHARGE = 9;
+
+export interface AutoDiscountRule {
+  minOrder: number;
+  percent: number;
+  maxDiscount: number;
+  allowLegacyCoupons: boolean;
+}
+
+export const DEFAULT_AUTO_DISCOUNT: AutoDiscountRule = {
+  minOrder: AUTO_DISCOUNT_MINIMUM,
+  percent: AUTO_DISCOUNT_PERCENT,
+  maxDiscount: AUTO_DISCOUNT_MAX,
+  allowLegacyCoupons: true,
+};
+
+const OUTLET_AUTO_DISCOUNT_OVERRIDES: Record<string, AutoDiscountRule> = {
+  [BADAGAON_OUTLET_SLUG]: {
+    minOrder: 299,
+    percent: 20,
+    maxDiscount: 100,
+    allowLegacyCoupons: false,
+  },
+};
+
+/** Return the automatic discount rule and legacy coupon policy for an outlet. */
+export function getAutoDiscountRule(
+  outlet?: Pick<Outlet, "slug"> | string | null
+): AutoDiscountRule {
+  const slug = typeof outlet === "string" ? outlet : outlet?.slug;
+  if (slug && OUTLET_AUTO_DISCOUNT_OVERRIDES[slug]) {
+    return OUTLET_AUTO_DISCOUNT_OVERRIDES[slug];
+  }
+  return DEFAULT_AUTO_DISCOUNT;
+}
+
+/** Calculate automatic cart discount from item subtotal and outlet rule. */
+export function computeAutoDiscount(
+  itemTotal: number,
+  rule: AutoDiscountRule
+): number {
+  if (itemTotal < rule.minOrder) return 0;
+  return Math.min(Math.round((itemTotal * rule.percent) / 100), rule.maxDiscount);
+}
 
 export interface ServerCartItemInput {
   itemId: string;
@@ -97,12 +141,14 @@ export function computeServerBill(params: {
     };
   }
 
+  const offerRule = getAutoDiscountRule(outlet);
+
   // Compare the automatic offer with one entered coupon; discounts never stack.
   let couponDiscount = 0;
   let validCoupon: Coupon | null = null;
   let couponMessage: string | null = null;
 
-  if (couponCode && couponCode.trim().length > 0) {
+  if (offerRule.allowLegacyCoupons && couponCode && couponCode.trim().length > 0) {
     const normalized = couponCode.trim().toUpperCase();
     const coupon = coupons.find(
       (c) => c.code.toUpperCase() === normalized && c.is_active &&
@@ -127,14 +173,12 @@ export function computeServerBill(params: {
     }
   }
 
-  const automaticDiscount = itemTotal >= AUTO_DISCOUNT_MINIMUM
-    ? Math.min(Math.round((itemTotal * AUTO_DISCOUNT_PERCENT) / 100), AUTO_DISCOUNT_MAX)
-    : 0;
+  const automaticDiscount = computeAutoDiscount(itemTotal, offerRule);
   let discount = 0;
   let appliedCode: string | null = null;
   if (automaticDiscount > 0 && automaticDiscount >= couponDiscount) {
     discount = automaticDiscount;
-    couponMessage = `20% offer applied! You saved ₹${discount}`;
+    couponMessage = `${offerRule.percent}% offer applied! You saved ₹${discount}`;
   } else if (validCoupon) {
     discount = couponDiscount;
     appliedCode = validCoupon.code;

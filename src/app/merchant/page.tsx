@@ -42,6 +42,7 @@ import { PUBLIC_MERCHANT_ACCESS } from "@/lib/site-access";
 import { verifyMerchantAccess } from "@/lib/merchant-access";
 import { outletHours } from "@/lib/outlet-hours";
 import { parseRiderDetails } from "@/lib/order-rider";
+import { getAutoDiscountRule } from "@/lib/pricing";
 
 export default function MerchantAppPage() {
   const { notifyRealtimeUpdate } = useApp();
@@ -443,7 +444,7 @@ export default function MerchantAppPage() {
         customerPhone: "0000000000",
         orderType: "delivery",
         paymentMethod: "cod",
-        couponCode: "FLAT129",
+        couponCode: getAutoDiscountRule(merchantSlug).allowLegacyCoupons ? "FLAT129" : null,
         specialInstructions: "Demo order created by merchant.",
         address: {
           id: "addr-sim",
@@ -855,6 +856,11 @@ export default function MerchantAppPage() {
                                 ? `COD ₹${ord.grand_total}`
                                 : `PAID ₹${ord.grand_total}`}
                             </span>
+                            {ord.discount > 0 && (
+                              <p className="mt-0.5 text-xs font-extrabold text-status-open">
+                                {ord.coupon_code ? `Coupon ${ord.coupon_code}` : "20% Discount"}: − ₹{ord.discount}
+                              </p>
+                            )}
                             <p className="text-[11px] text-text-muted mt-1">
                               {new Date(ord.placed_at).toLocaleTimeString([], {
                                 hour: "2-digit",

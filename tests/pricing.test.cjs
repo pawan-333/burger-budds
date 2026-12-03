@@ -32,6 +32,29 @@ test('a larger valid coupon wins over the automatic offer without stacking', () 
   assert.equal(result.discount, 100);
   assert.equal(result.couponCode, 'SAVE');
 });
+test('Badagaon applies 20% automatic discount up to ₹100 on ₹299+ and blocks old coupons', () => {
+  const badagaon = { ...params, outlet: { ...params.outlet, slug: 'burger-budds-badagaon-gwalior' } };
+  const legacyCoupon = { code: 'FLAT129', is_active: true, type: 'flat', value: 70, min_order: 199 };
+  const bigCoupon = { code: 'PARTY150', is_active: true, type: 'flat', value: 150, min_order: 599 };
+
+  const belowMin = price({ ...badagaon, coupons: [legacyCoupon], couponCode: 'FLAT129', menuItems: [{ ...item, price: 298 }] });
+  assert.equal(belowMin.discount, 0);
+  assert.equal(belowMin.couponCode, null);
+
+  const atMin = price({ ...badagaon, menuItems: [{ ...item, price: 299 }] });
+  assert.equal(atMin.discount, 60);
+  assert.equal(atMin.couponCode, null);
+
+  const midOrder = price({ ...badagaon, menuItems: [{ ...item, price: 450 }] });
+  assert.equal(midOrder.discount, 90);
+
+  const atCap = price({ ...badagaon, menuItems: [{ ...item, price: 500 }] });
+  assert.equal(atCap.discount, 100);
+
+  const overCap = price({ ...badagaon, coupons: [bigCoupon], couponCode: 'PARTY150', menuItems: [{ ...item, price: 700 }] });
+  assert.equal(overCap.discount, 100);
+  assert.equal(overCap.couponCode, null);
+});
 test('delivery becomes free at ₹199 before the automatic discount threshold', () => {
   const result = price({ ...params, orderType: 'delivery', menuItems: [{ ...item, price: 199 }] });
   assert.equal(result.deliveryFee, 0);
