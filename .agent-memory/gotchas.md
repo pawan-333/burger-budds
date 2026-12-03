@@ -44,3 +44,6 @@ Refresh429 follow-up2026-10-27: browser singleton shares timestamp cooldown acro
 
 2026-10-30 · migration021 is applied and immutable; phone Auth disabled. New rider provisioning must match riderLoginIdentity email plus confirmed phone; inactive mapping until owner PIN setup.
 - 2026-11-02 · Local3000 LIVE UPI now ready after explicit approval; provider credential GET404 verified. Migration022 applied; hosted collection code deploy/real checkout/domain test pending. No credentials stored in memory.
+- Order placement lets delivery_polygon override delivery_radius_km; setting a 6km radius will not expand polygon-constrained outlets.
+- Target Supabase has no visible supabase_migrations.schema_migrations table; CLI lists no remote versions. Never db push blindly; approved migration 024 used a direct transaction, with no ledger record.
+- 2026-12-03 · Live `coupons` table lacks `outlet_id` (`42703` confirmed read-only); outlet-specific coupon removal uses `server-db.ts`/`pricing.ts` outlet slug policy until `coupons.outlet_id` schema is applied. Also note `tests/menu-schema-compat.test.cjs` stubs limited modules when loading `server-db.ts` via `vm`.

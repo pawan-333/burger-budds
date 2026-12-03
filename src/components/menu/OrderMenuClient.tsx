@@ -35,6 +35,11 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 import { offerText } from "@/lib/offers";
 import { outletHours } from "@/lib/outlet-hours";
+import {
+  computeAutoDiscount,
+  FREE_DELIVERY_MINIMUM,
+  getAutoDiscountRule,
+} from "@/lib/pricing";
 
 interface OrderMenuClientProps {
   initialOutlet: Outlet;
@@ -69,6 +74,19 @@ export function OrderMenuClient({
   const [categories] = useState<Category[]>(initialCategories);
   const [items, setItems] = useState<MenuItem[]>(initialItems);
   const [coupons] = useState<Coupon[]>(initialCoupons);
+  const autoOffer = getAutoDiscountRule(outlet);
+  const visibleCoupons = autoOffer.allowLegacyCoupons ? coupons : [];
+  const estimatedAutoDiscount = computeAutoDiscount(cartSubtotal, autoOffer);
+  const autoOfferShortfall = Math.max(
+    0,
+    Math.ceil(autoOffer.minOrder - cartSubtotal)
+  );
+
+  useEffect(() => {
+    if (!autoOffer.allowLegacyCoupons && couponCode) {
+      setCouponCode(null);
+    }
+  }, [autoOffer.allowLegacyCoupons, couponCode, setCouponCode]);
 
   const [activeCategoryId, setActiveCategoryId] = useState<string>(
     initialCategories[0]?.id || ""
@@ -338,15 +356,15 @@ export function OrderMenuClient({
                 </p>
                 <p>
                   Within {outlet.delivery_radius_km} km radius • Min Order ₹
-                  {outlet.min_order} • Free delivery above ₹
-                  {outlet.delivery_fee_rules.free_above}
+                  {outlet.min_order} • Free delivery from ₹
+                  {FREE_DELIVERY_MINIMUM}
                 </p>
               </div>
             </div>
           )}
         </section>
 
-        {/* 2. Offers Strip ("ENJOY FLAT 129 on every order — Use code FLAT129" + "N OFFERS" dropdown) */}
+        {/* 2. Offers Strip (Automatic Outlet Offer & Active Coupons) */}
         <section
           aria-label="Active Coupons and Offers"
           className="relative rounded-md bg-brand-secondary text-text-onSecondary p-3.5 sm:px-5 shadow-card mb-4"
@@ -358,30 +376,50 @@ export function OrderMenuClient({
               </span>
               <div>
                 <p className="text-sm sm:text-base font-extrabold tracking-tight">
-                  {coupons[0] ? offerText(coupons[0]) : "Fresh food, made to order"}
+                  {visibleCoupons[0]
+                    ? offerText(visibleCoupons[0])
+                    : `${autoOffer.percent}% OFF up to ₹${autoOffer.maxDiscount} on orders above ₹${autoOffer.minOrder}`}
                 </p>
                 <p className="text-xs text-text-onSecondary/85">
-                  Save flat ₹70 on orders above ₹199 + earn BB Coins on every
-                  burger!
+                  {visibleCoupons[0]
+                    ? visibleCoupons[0].description
+                    : estimatedAutoDiscount > 0
+                      ? `20% offer unlocked! Saving ₹${estimatedAutoDiscount} automatically at checkout`
+                      : cartSubtotal > 0
+                        ? `Add items worth ₹${autoOfferShortfall} more to save ${autoOffer.percent}% (up to ₹${autoOffer.maxDiscount})`
+                        : `Automatically applied at checkout on ₹${autoOffer.minOrder}+ orders — no coupon code needed!`}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2 self-end sm:self-center">
-              <button
-                type="button"
-                onClick={() => setCouponCode(coupons[0]?.code || null)}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-xs bg-brand-primary hover:bg-brand-primaryHover text-text-onPrimary font-extrabold text-xs inline-flex items-center gap-1 shadow-1"
-              >
-                {coupons[0] && couponCode === coupons[0].code ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Offer Applied</span>
-                  </>
-                ) : (
-                  <span>Apply offer</span>
-                )}
-              </button>
+              {visibleCoupons[0] ? (
+                <button
+                  type="button"
+                  onClick={() => setCouponCode(visibleCoupons[0]?.code || null)}
+                  className="min-h-[40px] px-3.5 py-1.5 rounded-xs bg-brand-primary hover:bg-brand-primaryHover text-text-onPrimary font-extrabold text-xs inline-flex items-center gap-1 shadow-1"
+                >
+                  {couponCode === visibleCoupons[0].code ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Offer Applied</span>
+                    </>
+                  ) : (
+                    <span>Apply offer</span>
+                  )}
+                </button>
+              ) : (
+                <span className="min-h-[40px] px-3.5 py-1.5 rounded-xs bg-brand-primary text-text-onPrimary font-extrabold text-xs inline-flex items-center gap-1 shadow-1">
+                  {estimatedAutoDiscount > 0 ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Saving ₹{estimatedAutoDiscount}</span>
+                    </>
+                  ) : (
+                    <span>Auto Offer ₹{autoOffer.minOrder}+</span>
+                  )}
+                </span>
+              )}
 
               <button
                 type="button"
@@ -389,7 +427,11 @@ export function OrderMenuClient({
                 aria-expanded={showOffersDropdown}
                 className="min-h-[40px] px-3.5 py-1.5 rounded-xs bg-brand-secondaryDark hover:bg-surface-dark text-text-onSecondary font-extrabold text-xs inline-flex items-center gap-1.5 border border-text-onSecondary/20"
               >
-                <span>{coupons.length} OFFERS</span>
+                <span>
+                  {visibleCoupons.length > 0
+                    ? `${visibleCoupons.length} OFFERS`
+                    : "1 OFFER"}
+                </span>
                 <ChevronDown className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -397,44 +439,76 @@ export function OrderMenuClient({
 
           {showOffersDropdown && (
             <div className="mt-3 pt-3 border-t border-text-onSecondary/15 grid grid-cols-1 md:grid-cols-3 gap-3">
-              {coupons.map((c) => {
-                const isApplied = couponCode === c.code;
-                return (
-                  <div
-                    key={c.id}
-                    className="p-3 rounded-xs bg-surface-base text-text-primary flex flex-col justify-between gap-2 shadow-1"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="px-2 py-0.5 rounded-xs bg-brand-primary text-text-onPrimary text-xs font-extrabold">
-                          {c.code}
-                        </span>
-                        <span className="text-[11px] font-bold text-text-muted">
-                          Min order ₹{c.min_order}
-                        </span>
-                      </div>
-                      <p className="text-xs font-extrabold mt-1.5">{c.title}</p>
-                      <p className="text-[11px] text-text-secondary mt-0.5">
-                        {c.description}
-                      </p>
+              {visibleCoupons.length === 0 ? (
+                <div className="md:col-span-3 p-3.5 rounded-xs bg-surface-base text-text-primary flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-1">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-xs bg-brand-primary text-text-onPrimary text-xs font-extrabold">
+                        AUTO {autoOffer.percent}% OFF
+                      </span>
+                      <span className="text-[11px] font-bold text-text-muted">
+                        Min order ₹{autoOffer.minOrder} • Max ₹{autoOffer.maxDiscount} off
+                      </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCouponCode(c.code);
-                        setShowOffersDropdown(false);
-                      }}
-                      className={`w-full min-h-[36px] rounded-xs text-xs font-extrabold transition duration-fast ${
-                        isApplied
-                          ? "bg-status-open text-text-onSecondary"
-                          : "bg-brand-secondary text-text-onSecondary hover:bg-brand-secondaryDark"
-                      }`}
-                    >
-                      {isApplied ? "✓ Applied to Cart" : `Use Code ${c.code}`}
-                    </button>
+                    <p className="text-xs font-extrabold mt-1.5">
+                      {autoOffer.percent}% OFF up to ₹{autoOffer.maxDiscount} on orders above ₹{autoOffer.minOrder}
+                    </p>
+                    <p className="text-[11px] text-text-secondary mt-0.5">
+                      Discount applies automatically at checkout on eligible carts — no coupon code required.
+                    </p>
                   </div>
-                );
-              })}
+                  <span
+                    className={`min-h-[36px] px-3.5 rounded-xs text-xs font-extrabold inline-flex items-center justify-center shrink-0 ${
+                      estimatedAutoDiscount > 0
+                        ? "bg-status-open text-text-onSecondary"
+                        : "bg-brand-primarySoft text-text-onPrimary"
+                    }`}
+                  >
+                    {estimatedAutoDiscount > 0
+                      ? `✓ Saving ₹${estimatedAutoDiscount} on cart`
+                      : `Add ₹${autoOfferShortfall} more to unlock`}
+                  </span>
+                </div>
+              ) : (
+                visibleCoupons.map((c) => {
+                  const isApplied = couponCode === c.code;
+                  return (
+                    <div
+                      key={c.id}
+                      className="p-3 rounded-xs bg-surface-base text-text-primary flex flex-col justify-between gap-2 shadow-1"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-2 py-0.5 rounded-xs bg-brand-primary text-text-onPrimary text-xs font-extrabold">
+                            {c.code}
+                          </span>
+                          <span className="text-[11px] font-bold text-text-muted">
+                            Min order ₹{c.min_order}
+                          </span>
+                        </div>
+                        <p className="text-xs font-extrabold mt-1.5">{c.title}</p>
+                        <p className="text-[11px] text-text-secondary mt-0.5">
+                          {c.description}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCouponCode(c.code);
+                          setShowOffersDropdown(false);
+                        }}
+                        className={`w-full min-h-[36px] rounded-xs text-xs font-extrabold transition duration-fast ${
+                          isApplied
+                            ? "bg-status-open text-text-onSecondary"
+                            : "bg-brand-secondary text-text-onSecondary hover:bg-brand-secondaryDark"
+                        }`}
+                      >
+                        {isApplied ? "✓ Applied to Cart" : `Use Code ${c.code}`}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
             </div>
           )}
         </section>
@@ -835,13 +909,24 @@ export function OrderMenuClient({
             className="w-full lg:w-auto lg:min-w-[340px] min-h-[54px] px-6 py-3 lg:rounded-pill bg-brand-primary hover:bg-brand-primaryHover text-text-onPrimary font-extrabold text-sm sm:text-base flex items-center justify-between gap-6 shadow-floating border-t lg:border-2 border-text-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary transition duration-fast"
           >
             <div className="flex items-center gap-2.5">
-              <ShoppingBag className="w-5 h-5" />
-              <span>
-                View Cart • {totalItemsCount}{" "}
-                {totalItemsCount === 1 ? "Item" : "Items"} | ₹{cartSubtotal}
-              </span>
+              <ShoppingBag className="w-5 h-5 shrink-0" />
+              <div className="flex flex-col leading-tight">
+                <span>
+                  View Cart • {totalItemsCount}{" "}
+                  {totalItemsCount === 1 ? "Item" : "Items"} | ₹{cartSubtotal}
+                </span>
+                {estimatedAutoDiscount > 0 ? (
+                  <span className="text-[11px] font-extrabold text-brand-secondary">
+                    {autoOffer.percent}% OFF applied (−₹{estimatedAutoDiscount} at checkout)
+                  </span>
+                ) : !autoOffer.allowLegacyCoupons && autoOfferShortfall > 0 ? (
+                  <span className="text-[11px] font-bold text-text-onPrimary/80">
+                    Add ₹{autoOfferShortfall} more for {autoOffer.percent}% OFF (up to ₹{autoOffer.maxDiscount})
+                  </span>
+                ) : null}
+              </div>
             </div>
-            <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-extrabold uppercase tracking-wide bg-surface-dark text-text-onSecondary px-3 py-1 rounded-pill">
+            <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-extrabold uppercase tracking-wide bg-surface-dark text-text-onSecondary px-3 py-1 rounded-pill shrink-0">
               Checkout →
             </span>
           </Link>

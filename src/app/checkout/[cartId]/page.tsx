@@ -29,6 +29,12 @@ import {
   SEED_OUTLET,
 } from "@/lib/seed-data";
 import {
+  computeAutoDiscount,
+  FREE_DELIVERY_MINIMUM,
+  getAutoDiscountRule,
+  HANDLING_CHARGE,
+} from "@/lib/pricing";
+import {
   BillBreakdown,
   Coupon,
   MenuItem,
@@ -63,9 +69,14 @@ export default function CheckoutPage() {
   } = useApp();
 
   const [menuItems, setMenuItems] = useState<MenuItem[]>(SEED_ITEMS);
-  const [coupons, setCoupons] = useState<Coupon[]>(SEED_COUPONS);
+  const [coupons, setCoupons] = useState<Coupon[]>(() =>
+    getAutoDiscountRule(activeOutlet).allowLegacyCoupons ? SEED_COUPONS : []
+  );
   const [pricingOutlet, setPricingOutlet] = useState<Outlet | null>(null);
   const outletForPricing = pricingOutlet?.slug === activeOutlet.slug ? pricingOutlet : activeOutlet;
+  const autoOffer = getAutoDiscountRule(outletForPricing);
+  const visibleCoupons = autoOffer.allowLegacyCoupons ? coupons : [];
+  const effectiveCouponCode = autoOffer.allowLegacyCoupons ? couponCode : null;
   const [showInstructionsBox, setShowInstructionsBox] = useState<boolean>(
     Boolean(specialInstructions)
   );
@@ -90,6 +101,14 @@ export default function CheckoutPage() {
   const [billError, setBillError] = useState<string | null>(null);
   const [placingOrder, setPlacingOrder] = useState<boolean>(false);
   const [orderError, setOrderError] = useState<string | null>(null);
+
+  // Clear coupons and stale codes when outlet disables legacy coupons
+  useEffect(() => {
+    if (!autoOffer.allowLegacyCoupons) {
+      setCoupons([]);
+      if (couponCode) setCouponCode(null);
+    }
+  }, [autoOffer.allowLegacyCoupons, couponCode, setCouponCode]);
 
   // Fetch live menu & coupons
   useEffect(() => {
@@ -120,7 +139,7 @@ export default function CheckoutPage() {
         outletSlug: activeOutlet.slug,
         activeOutlet,
     orderType,
-        couponCode,
+        couponCode: effectiveCouponCode,
         useWallet,
         walletBalance: user?.wallet_balance ?? 150,
         distanceKm: selectedAddress?.distance_km ?? 1.5,
@@ -148,7 +167,7 @@ export default function CheckoutPage() {
     cartItems,
     activeOutlet,
     orderType,
-    couponCode,
+    effectiveCouponCode,
     useWallet,
     user?.wallet_balance,
     selectedAddress?.distance_km,
@@ -183,7 +202,7 @@ export default function CheckoutPage() {
 
     setPlacingOrder(true);
     try {
-      const signature = JSON.stringify({ user: user?.id || "guest", outlet: activeOutlet.slug, cartItems, selectedAddress, orderType, couponCode, specialInstructions, pickupPhone, paymentMethod, useWallet });
+      const signature = JSON.stringify({ user: user?.id || "guest", outlet: activeOutlet.slug, cartItems, selectedAddress, orderType, couponCode: effectiveCouponCode, specialInstructions, pickupPhone, paymentMethod, useWallet });
       if (requestIdentity.current?.signature !== signature) requestIdentity.current = { signature, key: crypto.randomUUID() };
       const idempotencyKey = requestIdentity.current.key;
       const res = await fetch("/api/orders", {
@@ -197,7 +216,7 @@ export default function CheckoutPage() {
           activeOutlet,
     orderType,
           address: orderType === "delivery" ? selectedAddress : null,
-          couponCode,
+          couponCode: effectiveCouponCode,
           useWallet,
           walletBalance: 0,
           paymentMethod,
@@ -230,14 +249,16 @@ export default function CheckoutPage() {
   };
 
   const feeRules = outletForPricing.delivery_fee_rules;
-  const estimatedDeliveryFee = orderType !== "delivery" || cartSubtotal >= feeRules.free_above
+  const estimatedDiscount = computeAutoDiscount(cartSubtotal, autoOffer);
+  const autoOfferShortfall = Math.max(0, Math.ceil(autoOffer.minOrder - cartSubtotal));
+  const discount = bill?.discount ?? estimatedDiscount;
+  const estimatedDeliveryFee = orderType !== "delivery" || cartSubtotal >= FREE_DELIVERY_MINIMUM
     ? 0
     : Number(feeRules.base_fee) + Math.max(0, Math.ceil((selectedAddress?.distance_km ?? 1.5) - 3)) * Number(feeRules.per_km_above_3km);
-  const gstPercent = bill?.gstPercent ?? Number(outletForPricing.gst_percent ?? 5);
-  const tax = bill?.tax ?? Math.round(cartSubtotal * gstPercent / 100);
+  const tax = bill?.tax ?? 0;
   const deliveryFee = bill?.deliveryFee ?? estimatedDeliveryFee;
-  const platformFee = bill?.platformFee ?? Number(outletForPricing.platform_fee ?? 0) + Number(outletForPricing.packaging_fee ?? 0);
-  const grandTotal = bill?.grandTotal ?? cartSubtotal + tax + deliveryFee + platformFee;
+  const platformFee = bill?.platformFee ?? HANDLING_CHARGE;
+  const grandTotal = bill?.grandTotal ?? cartSubtotal - discount + tax + deliveryFee + platformFee;
   const walletBalance = user?.wallet_balance ?? 150;
 
   return (
@@ -500,7 +521,7 @@ export default function CheckoutPage() {
                 </section>
               )}
 
-              {/* SECTION 3: Savings Corner (Coupons with Apply/Min-Order Hint + View All Offers + BB Coins Wallet) */}
+              {/* SECTION 3: Savings Corner (Automatic Outlet Offer + Eligible Coupons + BB Coins Wallet) */}
               <section
                 aria-labelledby="savings-corner-heading"
                 className="rounded-md bg-surface-base border border-border-subtle p-4 sm:p-5 shadow-card space-y-4"
@@ -513,74 +534,119 @@ export default function CheckoutPage() {
                     <Tag className="w-4 h-4 text-brand-secondary" />
                     <span>3. Savings Corner</span>
                   </h2>
-                  <button
-                    type="button"
-                    onClick={() => setShowAllCoupons((p) => !p)}
-                    className="text-xs font-extrabold text-brand-secondary underline"
+                  {visibleCoupons.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllCoupons((p) => !p)}
+                      className="text-xs font-extrabold text-brand-secondary underline"
+                    >
+                      {showAllCoupons ? "Show Less" : "View All Offers"}
+                    </button>
+                  )}
+                </div>
+
+                {/* Automatic Outlet Discount Card */}
+                <div
+                  className={`p-3.5 rounded-xs border flex items-center justify-between gap-3 ${
+                    discount > 0 && !bill?.couponCode
+                      ? "border-status-open bg-status-openSoft/50"
+                      : "border-border-subtle bg-surface-raised"
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-xs bg-brand-primary text-text-onPrimary text-xs font-extrabold">
+                        AUTO {autoOffer.percent}% OFF
+                      </span>
+                      <span className="text-xs font-extrabold text-text-primary">
+                        {autoOffer.percent}% OFF up to ₹{autoOffer.maxDiscount} on ₹{autoOffer.minOrder}+
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-medium text-text-secondary">
+                      {bill?.couponCode
+                        ? `Eligible on ₹${autoOffer.minOrder}+ — ${bill.couponCode} gives you a bigger discount`
+                        : estimatedDiscount > 0
+                          ? `Applied automatically! Saving ₹${discount} on this order (max ₹${autoOffer.maxDiscount})`
+                          : `Add items worth ₹${autoOfferShortfall} more to unlock ${autoOffer.percent}% OFF up to ₹${autoOffer.maxDiscount}`}
+                    </p>
+                  </div>
+
+                  <span
+                    className={`min-h-[34px] px-3 rounded-xs text-xs font-extrabold inline-flex items-center shrink-0 ${
+                      discount > 0 && !bill?.couponCode
+                        ? "bg-status-open text-text-onSecondary"
+                        : "bg-surface-base text-text-muted border border-border-muted"
+                    }`}
                   >
-                    {showAllCoupons ? "Show Less" : "View All Offers"}
-                  </button>
+                    {discount > 0 && !bill?.couponCode
+                      ? "Applied ✓"
+                      : bill?.couponCode
+                        ? "Coupon active"
+                        : `Min ₹${autoOffer.minOrder}`}
+                  </span>
                 </div>
 
                 {/* Coupons List */}
-                <div className="space-y-2.5">
-                  {(showAllCoupons ? coupons : coupons.slice(0, 2)).map(
-                    (coupon) => {
-                      const shortfall = Math.max(
-                        0,
-                        Math.ceil(coupon.min_order - cartSubtotal)
-                      );
-                      const canApply = shortfall === 0;
-                      const isApplied = couponCode === coupon.code;
+                {visibleCoupons.length > 0 && (
+                  <div className="space-y-2.5">
+                    {(showAllCoupons ? visibleCoupons : visibleCoupons.slice(0, 2)).map(
+                      (coupon) => {
+                        const shortfall = Math.max(
+                          0,
+                          Math.ceil(coupon.min_order - cartSubtotal)
+                        );
+                        const canApply = shortfall === 0;
+                        const isApplied = couponCode === coupon.code;
 
-                      return (
-                        <div
-                          key={coupon.id}
-                          className={`p-3.5 rounded-xs border flex items-center justify-between gap-3 ${
-                            isApplied
-                              ? "border-status-open bg-status-openSoft/50"
-                              : "border-border-subtle bg-surface-raised"
-                          }`}
-                        >
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-2">
-                              <span className="px-2 py-0.5 rounded-xs bg-brand-primary text-text-onPrimary text-xs font-extrabold">
-                                {coupon.code}
-                              </span>
-                              <span className="text-xs font-extrabold text-text-primary">
-                                {coupon.title}
-                              </span>
+                        return (
+                          <div
+                            key={coupon.id}
+                            className={`p-3.5 rounded-xs border flex items-center justify-between gap-3 ${
+                              isApplied
+                                ? "border-status-open bg-status-openSoft/50"
+                                : "border-border-subtle bg-surface-raised"
+                            }`}
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="px-2 py-0.5 rounded-xs bg-brand-primary text-text-onPrimary text-xs font-extrabold">
+                                  {coupon.code}
+                                </span>
+                                <span className="text-xs font-extrabold text-text-primary">
+                                  {coupon.title}
+                                </span>
+                              </div>
+                              <p className="text-[11px] font-medium text-text-secondary">
+                                {canApply
+                                  ? coupon.description
+                                  : `Add items worth ₹${shortfall} more to apply`}
+                              </p>
                             </div>
-                            <p className="text-[11px] font-medium text-text-secondary">
-                              {canApply
-                                ? coupon.description
-                                : `Add items worth ₹${shortfall} more to apply`}
-                            </p>
-                          </div>
 
-                          {isApplied ? (
-                            <button
-                              type="button"
-                              onClick={() => setCouponCode(null)}
-                              className="min-h-[38px] px-3 rounded-xs bg-status-open text-text-onSecondary text-xs font-extrabold shrink-0"
-                            >
-                              Applied ✓ (Remove)
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={!canApply}
-                              onClick={() => setCouponCode(coupon.code)}
-                              className="min-h-[38px] px-4 rounded-xs bg-brand-primary hover:bg-brand-primaryHover disabled:bg-surface-base disabled:text-text-muted disabled:border disabled:border-border-muted text-text-onPrimary text-xs font-extrabold shrink-0 transition duration-fast"
-                            >
-                              Apply
-                            </button>
-                          )}
-                        </div>
-                      );
-                    }
-                  )}
-                </div>
+                            {isApplied ? (
+                              <button
+                                type="button"
+                                onClick={() => setCouponCode(null)}
+                                className="min-h-[38px] px-3 rounded-xs bg-status-open text-text-onSecondary text-xs font-extrabold shrink-0"
+                              >
+                                Applied ✓ (Remove)
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!canApply}
+                                onClick={() => setCouponCode(coupon.code)}
+                                className="min-h-[38px] px-4 rounded-xs bg-brand-primary hover:bg-brand-primaryHover disabled:bg-surface-base disabled:text-text-muted disabled:border disabled:border-border-muted text-text-onPrimary text-xs font-extrabold shrink-0 transition duration-fast"
+                              >
+                                Apply
+                              </button>
+                            )}
+                          </div>
+                        );
+                      }
+                    )}
+                  </div>
+                )}
 
                 {/* Wallet Row: "Available BB Coins: 150 — Use Wallet Balance" */}
                 <label className="p-3.5 rounded-xs bg-brand-primarySoft border border-brand-primary flex items-center justify-between gap-3 cursor-pointer">
@@ -686,7 +752,7 @@ export default function CheckoutPage() {
                 )}
               </section>
 
-              {/* SECTION 5: Bill Details (Item Total, GST 5%, Delivery Fee, Platform Fee, Discount, Grand Total) */}
+              {/* SECTION 5: Bill Details (Item Total, Delivery Fee, Handling Charge, Discount, Grand Total) */}
               <section
                 aria-labelledby="bill-details-heading"
                 className="rounded-md bg-surface-base border border-border-subtle p-4 sm:p-5 shadow-card space-y-3"
@@ -711,25 +777,18 @@ export default function CheckoutPage() {
                     </span>
                   </div>
 
-                  {bill && bill.discount > 0 && (
+                  {discount > 0 && (
                     <div className="flex justify-between text-status-open font-bold">
-                      <span>Coupon Discount ({bill.couponCode})</span>
-                      <span>− ₹{bill.discount}</span>
+                      <span>{bill?.couponCode ? `Coupon Discount (${bill.couponCode})` : bill ? "20% Discount" : "Estimated 20% Discount"}</span>
+                      <span>− ₹{discount}</span>
                     </div>
                   )}
-
-                  <div className="flex justify-between">
-                    <span>GST ({gstPercent}%)</span>
-                    <span className="font-bold text-text-primary">
-                      ₹{tax}
-                    </span>
-                  </div>
 
                   <div className="flex justify-between">
                     <span>
                       Delivery Fee{" "}
                       {orderType === "delivery"
-                        ? `(Free from ₹${feeRules.free_above})`
+                        ? `(Free from ₹${FREE_DELIVERY_MINIMUM})`
                         : ""}
                     </span>
                     <span className="font-bold text-text-primary">
@@ -744,7 +803,7 @@ export default function CheckoutPage() {
                   </div>
 
                   <div className="flex justify-between">
-                    <span>Platform Fee</span>
+                    <span>Handling Charge</span>
                     <span className="font-bold text-text-primary">
                       ₹{platformFee}
                     </span>

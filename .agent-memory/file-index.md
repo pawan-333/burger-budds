@@ -7,7 +7,7 @@ src/lib/server-db.ts · getMenuBundle, parallel catalog reads, per-render cache;
 src/types/database.ts · outlet/menu/order types; read relevant slices only · verified@2026-10-23
 src/lib/outlet-hours.ts · India-time schedule and manual-pause checks · verified@2026-10-23
 src/lib/access.ts · scoped server authorization; new and legacy memberships · verified@2026-10-23
-src/lib/pricing.ts · authoritative bill calculation and coupon validation · verified@2026-10-23
+src/lib/pricing.ts · server totals, outlet auto-discount rules (Badagaon max 100), tax and fees · verified@2026-12-03
 src/lib/wallet.ts · server-side available coins minus reservations · verified@2026-10-23
 src/context/AppContext.tsx · customer outlet/cart/auth/address state; sensitive · verified@2026-10-23
 src/components/layout/GlobalHeader.tsx · navigation; duplicate stores link fixed locally · verified@2026-10-23
@@ -75,3 +75,9 @@ tests/delivery-collection-postflight.sql · read-only022 grants/RLS/guard checks
 tests/delivery-collection-db.test.sql · synthetic pg_temp collection regressions · verified@2026-11-02
 tests/run-delivery-collection-db-check.ps1 · pre022 rollback-only fixture harness · verified@2026-11-02
 src/app/checkout/[cartId]/page.tsx · UPI readiness and guest desktop/mobile payment CTA · verified@2026-11-02
+supabase/migrations/024_set_all_outlet_delivery_radius_and_free_delivery.sql · outlet radius/threshold · applied@2026-11-24; no history ledger
+src/app/api/payments/cashfree/ · readiness/session; status + webhook verification · verified@5bbe41c
+src/components/payments/CashfreePayment.tsx · UPI checkout/status UI · verified@5bbe41c
+src/lib/cashfree.ts · config/readiness/signature helpers · verified@5bbe41c
+src/lib/cashfree-orders.ts · owned order/session/reconciliation · verified@5bbe41c
+src/lib/cashfree-checkout.ts · Cashfree browser checkout · verified@5bbe41c

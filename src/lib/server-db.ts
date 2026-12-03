@@ -190,11 +190,15 @@ async function loadMenuBundle(outletSlug?: string) {
           });
           const activeCategories = categories.filter((category) => category.is_active);
           const activeCategoryIds = new Set(activeCategories.map((category) => category.id));
+          const badagaonSlug = BADAGAON_OUTLET?.slug ?? "burger-budds-badagaon-gwalior";
+          const allowLegacyCoupons = outletData.slug !== badagaonSlug;
           return {
             outlet: outletData as Outlet,
             categories: activeCategories as Category[],
             items: resolvedItems.filter((item) => activeCategoryIds.has(item.category_id)) as MenuItem[],
-            coupons: (coupons || []).filter(c => (!c.outlet_id || c.outlet_id===outletData.id) && (!c.approval_status || c.approval_status === "approved")) as Coupon[],
+            coupons: allowLegacyCoupons
+              ? ((coupons || []).filter(c => (!c.outlet_id || c.outlet_id===outletData.id) && (!c.approval_status || c.approval_status === "approved")) as Coupon[])
+              : [],
           };
         }
       }
@@ -210,7 +214,7 @@ async function loadMenuBundle(outletSlug?: string) {
       outlet: BADAGAON_OUTLET,
       categories: structuredClone(badagaonMenu.categories) as Category[],
       items: structuredClone(badagaonMenu.items) as MenuItem[],
-      coupons: store.coupons,
+      coupons: [],
     };
   }
   if(outletSlug && outletSlug !== store.outlet.slug) throw Object.assign(new Error("Outlet not found"),{code:"PGRST116"});

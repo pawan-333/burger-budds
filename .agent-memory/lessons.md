@@ -28,3 +28,6 @@
 - 2026-11-02 · Reporter flag appended through npm test was treated as a filename; changed history whitelist also needed updating → put Node runner flags before filenames and review DTO privacy assertions when extending history.
 - 2026-11-02 · Supabase db query --project-ref alone rejected before execution → use --linked --project-ref for Management API SQL; never use db push to bypass targeted migration execution.
 - 2026-11-02 · Guest checkout CTA ignored selected payment method on desktop and mobile → verify guest and signed-in CTA wording whenever adding/changing payment modes; inspect both responsive controls without submitting an order.
+2026-11-24 · referenced Address.area in the receipt before checking its type → verify the declared Address fields before rendering address data.
+- 2026-11-24 · PR from a divergent worktree uploaded full current files over an older main base, reintroducing rider/Cashfree imports and failing Vercel; build PR file contents from the target base and apply only approved hunks.
+2026-11-24 · Assumed auto-discount began at ₹199 free-delivery threshold; test failure caught it → keep the ₹199 delivery threshold distinct from ₹299 discount threshold in fixtures/assertions.
