@@ -39,3 +39,64 @@ dialog::backdrop {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* 80mm thermal receipt layout (KOT & Customer Bill auto-cut pages) */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+
+  html,
+  body {
+    width: 80mm !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-font-smoothing: none !important;
+    -moz-osx-font-smoothing: unset !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  dialog:not([open]) {
+    display: none !important;
+  }
+
+  .thermal-print-root {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .thermal-slip {
+    width: 100% !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 3mm 4mm 5mm 4mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 12px !important;
+    line-height: 1.35 !important;
+    font-weight: 600 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .thermal-slip * {
+    color: #000000 !important;
+    border-color: #000000 !important;
+  }
+
+  .thermal-page-break {
+    break-after: page !important;
+    page-break-after: always !important;
+  }
+}

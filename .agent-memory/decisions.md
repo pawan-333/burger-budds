@@ -26,3 +26,4 @@
 
 - 2026-10-24 user approved only manual rider handover name/mobile and customer tracking display. Persist in existing atomic status-event note; no external rider integration or schema change.
 - 2026-12-05 user approved replacing merchant order alarm tone with attached Happy Bell synth (compressor + boost + waveshaper, 1900ms loop, vibration, title blink) + browser/SW notifications for new orders, committed and pushed directly to `main`.
+- 2026-12-05 user approved 80mm thermal receipt fix (`Option A`: separate auto-cut KOT without prices + Customer Bill): pitch-black `@page { size: 80mm auto; margin: 0; }` CSS, `.thermal-page-break` between slips, `Print KOT`/`Print Bill`/`KOT + Bill` buttons.

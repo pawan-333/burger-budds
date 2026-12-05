@@ -54,6 +54,14 @@ import {
   resumeOrderAudioContext,
   showNewOrderNotification,
 } from "@/lib/order-alert";
+import {
+  formatReceiptDateTime,
+  getPaymentSummaryLabel,
+  getReceiptItemCount,
+  getReceiptVisibility,
+  PrintReceiptMode,
+  shortOrderToken,
+} from "@/lib/print-receipt";
 
 export default function MerchantAppPage() {
   const { notifyRealtimeUpdate } = useApp();
@@ -119,7 +127,7 @@ export default function MerchantAppPage() {
     "Item out of stock"
   );
   const [printingOrder, setPrintingOrder] = useState<OrderRecord | null>(null);
-  const [printBillWithKot, setPrintBillWithKot] = useState(false);
+  const [printMode, setPrintMode] = useState<PrintReceiptMode>("kot");
   const [handoverOrderId, setHandoverOrderId] = useState<string | null>(null);
   const [riderName, setRiderName] = useState("");
   const [riderPhone, setRiderPhone] = useState("");
@@ -593,21 +601,22 @@ export default function MerchantAppPage() {
     }
   };
 
-  const handlePrintKot = (ord: OrderRecord) => {
-    setPrintBillWithKot(false);
+  const triggerReceiptPrint = (ord: OrderRecord, mode: PrintReceiptMode) => {
+    setPrintMode(mode);
     setPrintingOrder(ord);
-    setTimeout(() => {
-      window.print();
-    }, 150);
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        window.print();
+      }, 80);
+    });
   };
 
-  const handlePrintAcceptedOrder = (ord: OrderRecord) => {
-    setPrintBillWithKot(true);
-    setPrintingOrder(ord);
-    setTimeout(() => {
-      window.print();
-    }, 150);
-  };
+  const handlePrintKot = (ord: OrderRecord) => triggerReceiptPrint(ord, "kot");
+
+  const handlePrintBill = (ord: OrderRecord) => triggerReceiptPrint(ord, "bill");
+
+  const handlePrintAcceptedOrder = (ord: OrderRecord) =>
+    triggerReceiptPrint(ord, "both");
 
   const handleExportCsv = () => {
     const headers = [
@@ -660,7 +669,7 @@ export default function MerchantAppPage() {
   if (staffAccess === "denied") return <main className="min-h-screen p-6 bg-surface-page space-y-4"><h1 className="text-xl font-bold">Staff access required</h1><p role="alert">{accessMessage}</p><button className="min-h-[44px] px-4 bg-brand-primary rounded-xs" onClick={() => void verifyStaffAccess()}>Retry access check</button><button className="min-h-[44px] px-4 bg-brand-primary rounded-xs" onClick={async () => { await getSupabaseBrowserClient()?.auth.signOut(); setStaffAccess("login"); }}>Sign in with another email</button></main>;
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface-page text-text-primary">
+    <div className="min-h-screen flex flex-col bg-surface-page text-text-primary print:min-h-0 print:h-auto print:block print:bg-surface-base">
       {/* Top Merchant PWA Bar */}
       <header className="sticky top-0 z-40 bg-brand-secondary text-text-onSecondary shadow-card print:hidden">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
@@ -1252,16 +1261,34 @@ export default function MerchantAppPage() {
                           </button>
                         )}
 
-                        {/* Print KOT & Track Links */}
-                        <div className="flex items-center justify-between pt-1">
-                          <button
-                            type="button"
-                            onClick={() => handlePrintKot(ord)}
-                            className="min-h-[36px] px-3 rounded-xs bg-surface-raised hover:bg-border-subtle text-text-primary text-xs font-extrabold inline-flex items-center gap-1.5"
-                          >
-                            <Printer className="w-3.5 h-3.5 text-brand-secondary" />
-                            <span>Print KOT (58/80mm)</span>
-                          </button>
+                        {/* Print KOT / Bill & Track Links */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handlePrintKot(ord)}
+                              className="min-h-[36px] px-2.5 rounded-xs bg-surface-raised hover:bg-border-subtle text-text-primary text-xs font-extrabold inline-flex items-center gap-1"
+                            >
+                              <Printer className="w-3.5 h-3.5 text-brand-secondary" />
+                              <span>Print KOT</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePrintBill(ord)}
+                              className="min-h-[36px] px-2.5 rounded-xs bg-surface-raised hover:bg-border-subtle text-text-primary text-xs font-extrabold inline-flex items-center gap-1"
+                            >
+                              <Printer className="w-3.5 h-3.5 text-brand-secondary" />
+                              <span>Print Bill</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePrintAcceptedOrder(ord)}
+                              className="min-h-[36px] px-2.5 rounded-xs bg-brand-primarySoft hover:bg-brand-primary text-text-onPrimary text-xs font-extrabold inline-flex items-center gap-1"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>KOT + Bill</span>
+                            </button>
+                          </div>
                           <Link
                             href={`/track/${ord.id}`}
                             className="text-xs font-extrabold text-brand-secondary underline"
@@ -1575,105 +1602,230 @@ export default function MerchantAppPage() {
         )}
       </main>
 
-      {/* Printable 58mm/80mm Kitchen Order Ticket (KOT) */}
-      {printingOrder && (
-        <div className="hidden print:block p-4 font-mono text-xs text-text-primary max-w-[300px] mx-auto">
-          <div className="text-center border-b border-dashed border-text-primary pb-2 mb-2">
-            <p className="text-sm font-extrabold">BURGER BUDDS — KOT</p>
-            <p>{outlet.area}</p>
-            <p className="font-bold mt-1">
-              Order: #{printingOrder.order_no} (
-              {printingOrder.order_type.toUpperCase()})
-            </p>
-            <p>{new Date(printingOrder.placed_at).toLocaleString()}</p>
-          </div>
-          <div className="space-y-1 border-b border-dashed border-text-primary pb-2 mb-2">
-            {printingOrder.items.map((it) => (
-              <div key={it.id} className="flex justify-between">
-                <span>
-                  {it.qty}x {it.item_name}
-                  {it.variant ? ` (${it.variant})` : ""}
-                  {it.addons?.length ? ` + ${it.addons.map((addon) => addon.name).join(", ")}` : ""}
-                </span>
-                <span>₹{it.unit_price * it.qty}</span>
-              </div>
-            ))}
-          </div>
-          {printingOrder.special_instructions && (
-            <p className="font-bold mb-2">
-              NOTE: {printingOrder.special_instructions}
-            </p>
-          )}
-          <div className="flex justify-between font-extrabold">
-            <span>TOTAL ({printingOrder.payment_method.toUpperCase()})</span>
-            <span>₹{printingOrder.grand_total}</span>
-          </div>
-          {printBillWithKot && (
-            <section className="mt-5 border-t-2 border-dashed border-text-primary pt-3">
-              <div className="text-center border-b border-dashed border-text-primary pb-2 mb-2">
-                <p className="text-sm font-extrabold">BURGER BUDDS — BILL</p>
-                <p>Order: #{printingOrder.order_no}</p>
-                <p>{new Date(printingOrder.placed_at).toLocaleString()}</p>
-                <p className="mt-1">{printingOrder.customer_name}</p>
-                {printingOrder.customer_phone && <p>{printingOrder.customer_phone}</p>}
-                {printingOrder.address_snapshot && (
-                  <p>
-                    {printingOrder.address_snapshot.house}, {printingOrder.address_snapshot.locality}
-                    {printingOrder.address_snapshot.city ? `, ${printingOrder.address_snapshot.city}` : ""}
+      {/* Printable 80mm Thermal KOT & Customer Bill (Separate Auto-Cut Slips) */}
+      {printingOrder && (() => {
+        const { showKot, showBill } = getReceiptVisibility(printMode);
+        const token = shortOrderToken(printingOrder.order_no);
+        const formattedTime = formatReceiptDateTime(printingOrder.placed_at);
+        const totalItemQty = getReceiptItemCount(printingOrder.items);
+        return (
+          <div className="hidden print:block thermal-print-root">
+            {showKot && (
+              <section
+                aria-label="Printable Kitchen Order Ticket"
+                className={`thermal-slip ${showBill ? "thermal-page-break" : ""}`}
+              >
+                <div className="text-center border-b-2 border-dashed pb-2 mb-2">
+                  <p className="text-base font-extrabold tracking-wide uppercase">
+                    BURGER BUDDS
                   </p>
-                )}
-              </div>
-              <div className="space-y-1">
-                {printingOrder.items.map((it) => (
-                  <div key={it.id} className="flex justify-between">
-                    <span>
-                      {it.qty}x {it.item_name}{it.variant ? ` (${it.variant})` : ""}
-                      {it.addons?.length ? ` + ${it.addons.map((addon) => addon.name).join(", ")}` : ""}
-                    </span>
-                    <span>₹{it.unit_price * it.qty}</span>
-                  </div>
-                ))}
-                <div className="flex justify-between border-t border-dashed border-text-primary pt-1">
-                  <span>Item Total</span>
-                  <span>₹{printingOrder.item_total}</span>
+                  <p className="inline-block border-2 px-2.5 py-0.5 text-xs font-extrabold uppercase mt-1">
+                    KOT — KITCHEN COPY
+                  </p>
+                  <p className="text-xs font-bold mt-1">
+                    {outlet.area || outlet.name}
+                  </p>
                 </div>
-                {printingOrder.discount > 0 && (
-                  <div className="flex justify-between">
-                    <span>{printingOrder.coupon_code ? `Discount (${printingOrder.coupon_code})` : "20% Discount"}</span>
-                    <span>− ₹{printingOrder.discount}</span>
+
+                <div className="border-b-2 border-dashed pb-2 mb-2 space-y-0.5">
+                  <div className="flex items-center justify-between text-sm font-extrabold">
+                    <span>TOKEN: #{token}</span>
+                    <span>{printingOrder.order_type.toUpperCase()}</span>
                   </div>
-                )}
-                {printingOrder.tax > 0 && (
-                  <div className="flex justify-between">
-                    <span>GST</span>
-                    <span>₹{printingOrder.tax}</span>
+                  <p className="text-[10px] font-bold break-all">
+                    Order: #{printingOrder.order_no}
+                  </p>
+                  <div className="flex items-center justify-between text-[11px] font-bold">
+                    <span>{formattedTime}</span>
+                    <span>Prep: {printingOrder.prep_time_min}m</span>
                   </div>
-                )}
-                {printingOrder.order_type === "delivery" && (
-                  <div className="flex justify-between">
-                    <span>Delivery Fee</span>
-                    <span>{printingOrder.delivery_fee === 0 ? "FREE" : `₹${printingOrder.delivery_fee}`}</span>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span>Handling Charge</span>
-                  <span>₹{printingOrder.platform_fee}</span>
                 </div>
-                {printingOrder.wallet_used > 0 && (
-                  <div className="flex justify-between">
-                    <span>BB Coins Used</span>
-                    <span>− ₹{printingOrder.wallet_used}</span>
+
+                <div className="border-b border-dashed pb-1 mb-1.5 flex items-center text-[11px] font-extrabold uppercase">
+                  <span className="w-10 shrink-0">QTY</span>
+                  <span className="flex-1">ITEM</span>
+                </div>
+
+                <div className="space-y-2 border-b-2 border-dashed pb-2 mb-2">
+                  {printingOrder.items.map((it) => (
+                    <div key={it.id} className="flex items-start gap-2">
+                      <span className="w-8 shrink-0 text-sm font-extrabold">
+                        {it.qty}x
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-extrabold leading-tight">
+                          {it.item_name}
+                        </p>
+                        {it.variant && (
+                          <p className="text-xs font-bold">
+                            Size: {it.variant}
+                          </p>
+                        )}
+                        {it.addons && it.addons.length > 0 && (
+                          <p className="text-xs font-bold">
+                            + {it.addons.map((addon) => addon.name).join(", ")}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {printingOrder.special_instructions && (
+                  <div className="border-2 p-1.5 mb-2 text-xs font-extrabold">
+                    KITCHEN NOTE: {printingOrder.special_instructions}
                   </div>
                 )}
-                <div className="flex justify-between border-t border-dashed border-text-primary pt-1 font-extrabold">
-                  <span>TOTAL ({printingOrder.payment_method.toUpperCase()})</span>
+
+                <div className="flex items-center justify-between text-xs font-extrabold">
+                  <span>TOTAL ITEMS: {totalItemQty}</span>
+                  <span>NO PRICE (KOT)</span>
+                </div>
+              </section>
+            )}
+
+            {showBill && (
+              <section
+                aria-label="Printable Customer Bill"
+                className="thermal-slip"
+              >
+                <div className="text-center border-b-2 border-dashed pb-2 mb-2">
+                  <p className="text-base font-extrabold tracking-wide uppercase">
+                    BURGER BUDDS
+                  </p>
+                  <p className="text-xs font-bold">{outlet.name}</p>
+                  {outlet.address && (
+                    <p className="text-[11px] font-semibold">{outlet.address}</p>
+                  )}
+                  {outlet.phone && (
+                    <p className="text-[11px] font-semibold">Ph: {outlet.phone}</p>
+                  )}
+                  <p className="border-y border-dashed py-0.5 my-1 text-xs font-extrabold uppercase">
+                    ORDER BILL
+                  </p>
+                </div>
+
+                <div className="border-b-2 border-dashed pb-2 mb-2 text-[11px] font-bold space-y-0.5">
+                  <div className="flex items-center justify-between text-xs font-extrabold">
+                    <span>Token: #{token}</span>
+                    <span>{printingOrder.order_type.toUpperCase()}</span>
+                  </div>
+                  <p className="text-[10px] break-all">
+                    Order: #{printingOrder.order_no}
+                  </p>
+                  <p>{formattedTime}</p>
+                  <p className="pt-0.5">
+                    Customer: {printingOrder.customer_name}
+                    {printingOrder.customer_phone ? ` (${printingOrder.customer_phone})` : ""}
+                  </p>
+                  {printingOrder.address_snapshot && (
+                    <p>
+                      Address: {printingOrder.address_snapshot.house},{" "}
+                      {printingOrder.address_snapshot.locality}
+                      {printingOrder.address_snapshot.city
+                        ? `, ${printingOrder.address_snapshot.city}`
+                        : ""}
+                    </p>
+                  )}
+                </div>
+
+                <div className="border-b border-dashed pb-1 mb-1 flex items-center text-[11px] font-extrabold uppercase">
+                  <span className="flex-1 pr-2">ITEM</span>
+                  <span className="w-8 text-center shrink-0">QTY</span>
+                  <span className="w-14 text-right shrink-0">AMT</span>
+                </div>
+
+                <div className="space-y-1.5 border-b-2 border-dashed pb-2 mb-2">
+                  {printingOrder.items.map((it) => (
+                    <div key={it.id} className="flex items-start text-xs font-bold">
+                      <div className="flex-1 min-w-0 pr-2">
+                        <p className="font-extrabold leading-tight">
+                          {it.item_name}
+                        </p>
+                        {it.variant && (
+                          <p className="text-[11px]">Size: {it.variant}</p>
+                        )}
+                        {it.addons && it.addons.length > 0 && (
+                          <p className="text-[11px]">
+                            + {it.addons.map((addon) => addon.name).join(", ")}
+                          </p>
+                        )}
+                      </div>
+                      <span className="w-8 text-center shrink-0">{it.qty}</span>
+                      <span className="w-14 text-right shrink-0 font-extrabold">
+                        ₹{it.unit_price * it.qty}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-1 text-xs font-bold">
+                  <div className="flex justify-between">
+                    <span>Item Total</span>
+                    <span>₹{printingOrder.item_total}</span>
+                  </div>
+                  {printingOrder.discount > 0 && (
+                    <div className="flex justify-between">
+                      <span>
+                        {printingOrder.coupon_code
+                          ? `Discount (${printingOrder.coupon_code})`
+                          : "20% Discount"}
+                      </span>
+                      <span>− ₹{printingOrder.discount}</span>
+                    </div>
+                  )}
+                  {printingOrder.tax > 0 && (
+                    <div className="flex justify-between">
+                      <span>GST</span>
+                      <span>₹{printingOrder.tax}</span>
+                    </div>
+                  )}
+                  {printingOrder.order_type === "delivery" && (
+                    <div className="flex justify-between">
+                      <span>Delivery Fee</span>
+                      <span>
+                        {printingOrder.delivery_fee === 0
+                          ? "FREE"
+                          : `₹${printingOrder.delivery_fee}`}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>Handling Charge</span>
+                    <span>₹{printingOrder.platform_fee}</span>
+                  </div>
+                  {printingOrder.wallet_used > 0 && (
+                    <div className="flex justify-between">
+                      <span>BB Coins Used</span>
+                      <span>− ₹{printingOrder.wallet_used}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-between border-y-2 py-1.5 my-2 text-sm font-extrabold">
+                  <span>
+                    TOTAL (
+                    {printingOrder.payment_method === "cod"
+                      ? "COD"
+                      : printingOrder.payment_status === "paid"
+                        ? "PAID"
+                        : "ONLINE"}
+                    )
+                  </span>
                   <span>₹{printingOrder.grand_total}</span>
                 </div>
-              </div>
-            </section>
-          )}
-        </div>
-      )}
+
+                <p className="text-center text-[11px] font-bold">
+                  {getPaymentSummaryLabel(printingOrder)}
+                </p>
+                <p className="text-center text-[11px] font-bold mt-1">
+                  Thank you for ordering from Burger Budds!
+                </p>
+              </section>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

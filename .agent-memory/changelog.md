@@ -53,3 +53,4 @@ Approved performance scope implemented: OrderMenuClient.tsx, server-db.ts, globa
 
 2026-10-24 · fresh commit/push authorization for pending COD fix and rider handover feature; source already covered by 29 focused tests/typecheck.
 2026-12-05 · Replaced merchant kitchen alarm with loud Happy Bell tone (`order-alert.ts`, `merchant/page.tsx`, `order-alert.test.cjs`), added ServiceWorker/Notification API alerts on incoming placed orders, wakeLock, title blink & vibrate loop; verified typecheck, 40+29 tests, and next build (25/25 routes) on `main`.
+2026-12-05 · Fixed 80mm thermal KOT & Customer Bill printing (`globals.css`, `print-receipt.ts`, `merchant/page.tsx`, `print-receipt.test.cjs`): separate price-free KOT + Customer Bill auto-cut slips, pitch-black `@page { size: 80mm auto; margin: 0; }`, `Print KOT`/`Print Bill`/`KOT + Bill` buttons; verified typecheck, 40+32 tests, and next build (25/25 routes) on `main`.
