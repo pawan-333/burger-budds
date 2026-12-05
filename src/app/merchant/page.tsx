@@ -43,6 +43,17 @@ import { verifyMerchantAccess } from "@/lib/merchant-access";
 import { outletHours } from "@/lib/outlet-hours";
 import { parseRiderDetails } from "@/lib/order-rider";
 import { getAutoDiscountRule } from "@/lib/pricing";
+import {
+  findNewlyArrivedOrders,
+  getOrderNotificationPermission,
+  ORDER_ALERT_INTERVAL_MS,
+  ORDER_ALERT_VIBRATE_PATTERN,
+  OrderNotificationPermission,
+  playHappyBellTone,
+  requestOrderNotificationPermission,
+  resumeOrderAudioContext,
+  showNewOrderNotification,
+} from "@/lib/order-alert";
 
 export default function MerchantAppPage() {
   const { notifyRealtimeUpdate } = useApp();
@@ -89,10 +100,15 @@ export default function MerchantAppPage() {
   const [controlError, setControlError] = useState<string | null>(null);
   const [controlMessage, setControlMessage] = useState("");
 
-  // Audio Alarm State (Looping kitchen alarm when unaccepted 'placed' orders exist)
+  // Audio Alarm & Browser Notification State
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
   const [soundMuted, setSoundMuted] = useState<boolean>(false);
+  const [notificationPermission, setNotificationPermission] =
+    useState<OrderNotificationPermission>("default");
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const baseTitleRef = useRef<string>("");
+  const ordersLoadedRef = useRef<boolean>(false);
+  const seenPlacedOrderIdsRef = useRef<Set<string>>(new Set());
 
   // Prep time selection per order & Reject Modal state
   const [selectedPrepTimes, setSelectedPrepTimes] = useState<
@@ -109,53 +125,99 @@ export default function MerchantAppPage() {
   const [riderPhone, setRiderPhone] = useState("");
   const [riderError, setRiderError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setNotificationPermission(getOrderNotificationPermission());
+    if (typeof document !== "undefined" && !baseTitleRef.current) {
+      baseTitleRef.current = document.title;
+    }
+    return () => {
+      audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    ordersLoadedRef.current = false;
+    seenPlacedOrderIdsRef.current.clear();
+  }, [merchantSlug, staffAccess]);
+
   const playKitchenBellTone = useCallback(() => {
     if (!audioUnlocked || soundMuted || typeof window === "undefined") return;
-    try {
-      const AudioContextClass =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new AudioContextClass();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") {
-        ctx.resume();
-      }
-
-      const now = ctx.currentTime;
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc1.type = "triangle";
-      osc2.type = "sine";
-      osc1.frequency.setValueAtTime(880, now); // A5
-      osc1.frequency.setValueAtTime(1174.66, now + 0.18); // D6
-      osc2.frequency.setValueAtTime(1760, now);
-
-      gain.gain.setValueAtTime(0.25, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
-
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc1.start(now);
-      osc2.start(now);
-      osc1.stop(now + 0.65);
-      osc2.stop(now + 0.65);
-    } catch {
-      // Ignore audio errors
-    }
+    const nextCtx = playHappyBellTone(audioCtxRef.current);
+    if (nextCtx) audioCtxRef.current = nextCtx;
   }, [audioUnlocked, soundMuted]);
 
-  const unlockAudio = () => {
+  const unlockAudio = useCallback(async () => {
+    const { ctx } = await resumeOrderAudioContext(audioCtxRef.current);
+    if (ctx) audioCtxRef.current = ctx;
     setAudioUnlocked(true);
     setSoundMuted(false);
-    setTimeout(() => playKitchenBellTone(), 50);
-  };
+    const playedCtx = playHappyBellTone(ctx || audioCtxRef.current);
+    if (playedCtx) audioCtxRef.current = playedCtx;
+    const permission = await requestOrderNotificationPermission();
+    setNotificationPermission(permission);
+  }, []);
+
+  // Automatically unlock audio on the merchant's first dashboard click/keypress
+  useEffect(() => {
+    if (staffAccess !== "allowed" || audioUnlocked || typeof window === "undefined") return;
+    let active = true;
+    const handleFirstGesture = async () => {
+      const { ctx, running } = await resumeOrderAudioContext(audioCtxRef.current);
+      if (!active) return;
+      if (ctx) audioCtxRef.current = ctx;
+      if (running) setAudioUnlocked(true);
+    };
+    window.addEventListener("pointerdown", handleFirstGesture, { passive: true });
+    window.addEventListener("keydown", handleFirstGesture, { passive: true });
+    return () => {
+      active = false;
+      window.removeEventListener("pointerdown", handleFirstGesture);
+      window.removeEventListener("keydown", handleFirstGesture);
+    };
+  }, [staffAccess, audioUnlocked]);
+
+  // Keep kitchen screen awake while alerts are active when supported
+  useEffect(() => {
+    if (
+      staffAccess !== "allowed" ||
+      !audioUnlocked ||
+      soundMuted ||
+      typeof navigator === "undefined" ||
+      !("wakeLock" in navigator)
+    ) {
+      return;
+    }
+    let active = true;
+    let sentinel: { release?: () => Promise<void> } | null = null;
+    const requestLock = async () => {
+      try {
+        const nav = navigator as Navigator & {
+          wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+        };
+        if (nav.wakeLock) {
+          const lock = await nav.wakeLock.request("screen");
+          if (!active) {
+            lock.release().catch(() => {});
+          } else {
+            sentinel = lock;
+          }
+        }
+      } catch {
+        // Screen wake lock is optional
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") requestLock();
+    };
+    requestLock();
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", handleVisibility);
+      sentinel?.release?.().catch(() => {});
+    };
+  }, [staffAccess, audioUnlocked, soundMuted]);
 
   const fetchMerchantData = useCallback(async () => {
     if (staffAccess !== "allowed" || refreshInFlight.current) return;
@@ -193,7 +255,24 @@ export default function MerchantAppPage() {
       }
       if (ordersRes.ok) {
         const ordersData = await ordersRes.json();
-        if (Array.isArray(ordersData.orders) && revision === orderRevision.current && pendingOrderIds.current.size === 0) setOrders(ordersData.orders);
+        if (Array.isArray(ordersData.orders) && revision === orderRevision.current && pendingOrderIds.current.size === 0) {
+          const placed = (ordersData.orders as OrderRecord[]).filter(
+            (o) => o.status === "placed"
+          );
+          const newlyArrived = findNewlyArrivedOrders(
+            placed,
+            seenPlacedOrderIdsRef.current,
+            ordersLoadedRef.current
+          );
+          ordersLoadedRef.current = true;
+          setOrders(ordersData.orders);
+          for (const freshOrder of newlyArrived) {
+            showNewOrderNotification(freshOrder, () => {
+              setActiveScreen("orders");
+              setOrderTab("new");
+            });
+          }
+        }
       }
       setConnected(menuRes.ok && ordersRes.ok);
     } catch {
@@ -263,12 +342,44 @@ export default function MerchantAppPage() {
     [orders]
   );
 
-  // Looping alarm every 2.5 seconds whenever there is an unaccepted 'placed' order
+  // Looping Happy Bell tone, vibration & blinking title while unaccepted 'placed' orders exist
   useEffect(() => {
-    if (newOrders.length === 0 || !audioUnlocked || soundMuted) return;
-    playKitchenBellTone();
-    const alarmTimer = setInterval(playKitchenBellTone, 2500);
-    return () => clearInterval(alarmTimer);
+    if (typeof document === "undefined" || newOrders.length === 0) return;
+
+    const originalTitle = baseTitleRef.current || document.title;
+    let blinkOn = false;
+    const alertTitle =
+      newOrders.length > 1
+        ? `NAYA ORDER (${newOrders.length})!`
+        : "NAYA ORDER!";
+    const titleTimer = setInterval(() => {
+      blinkOn = !blinkOn;
+      document.title = blinkOn ? alertTitle : originalTitle;
+    }, 800);
+
+    let alarmTimer: ReturnType<typeof setInterval> | null = null;
+    let vibTimer: ReturnType<typeof setInterval> | null = null;
+    if (audioUnlocked && !soundMuted) {
+      playKitchenBellTone();
+      alarmTimer = setInterval(playKitchenBellTone, ORDER_ALERT_INTERVAL_MS);
+      if (typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate(ORDER_ALERT_VIBRATE_PATTERN);
+        vibTimer = setInterval(
+          () => navigator.vibrate(ORDER_ALERT_VIBRATE_PATTERN),
+          ORDER_ALERT_INTERVAL_MS
+        );
+      }
+    }
+
+    return () => {
+      clearInterval(titleTimer);
+      if (alarmTimer) clearInterval(alarmTimer);
+      if (vibTimer) clearInterval(vibTimer);
+      if (typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate(0);
+      }
+      document.title = originalTitle;
+    };
   }, [newOrders.length, audioUnlocked, soundMuted, playKitchenBellTone]);
 
   const handleOrderStatusChange = async (
@@ -592,7 +703,7 @@ export default function MerchantAppPage() {
                 className="min-h-[40px] px-3.5 py-1.5 rounded-xs bg-brand-primary hover:bg-brand-primaryHover text-text-onPrimary font-extrabold text-xs inline-flex items-center gap-1.5 shadow-1 animate-pulse"
               >
                 <Volume2 className="w-4 h-4" />
-                <span>Tap to Unlock Kitchen Alarm Sound</span>
+                <span>Tap to Enable Order Alerts &amp; Tone</span>
               </button>
             ) : (
               <button
@@ -608,11 +719,39 @@ export default function MerchantAppPage() {
                 ) : (
                   <>
                     <Volume2 className="w-4 h-4 text-brand-primary" />
-                    <span>Alarm Active</span>
+                    <span>Happy Bell Active</span>
                   </>
                 )}
               </button>
             )}
+
+            {/* Browser Notification Permission Control */}
+            {notificationPermission === "default" ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  const permission = await requestOrderNotificationPermission();
+                  setNotificationPermission(permission);
+                }}
+                className="min-h-[40px] px-3 py-1.5 rounded-xs bg-brand-primarySoft hover:bg-brand-primary text-text-onPrimary font-extrabold text-xs inline-flex items-center gap-1.5 border border-brand-primary"
+              >
+                <BellRing className="w-3.5 h-3.5" />
+                <span>Enable Notifications</span>
+              </button>
+            ) : notificationPermission === "granted" ? (
+              <span className="min-h-[40px] px-3 py-1.5 rounded-xs bg-brand-secondaryDark text-brand-primary font-bold text-xs inline-flex items-center gap-1.5 border border-text-onSecondary/20">
+                <BellRing className="w-3.5 h-3.5" />
+                <span>Notifications On</span>
+              </span>
+            ) : notificationPermission === "denied" ? (
+              <span
+                title="Allow notifications in your browser settings to receive background order popups"
+                className="min-h-[40px] px-3 py-1.5 rounded-xs bg-status-errorSoft text-status-error font-bold text-xs inline-flex items-center gap-1.5"
+              >
+                <BellRing className="w-3.5 h-3.5" />
+                <span>Notifications Blocked</span>
+              </span>
+            ) : null}
 
             {/* Simulate Incoming Order Button for Quick Testing */}
             {process.env.NODE_ENV !== "production" && !getSupabaseBrowserClient() && <button

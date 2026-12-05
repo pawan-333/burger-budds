@@ -52,3 +52,4 @@ Approved performance scope implemented: OrderMenuClient.tsx, server-db.ts, globa
 2026-10-24 · approved manual rider name/mobile handover + customer tracking contact · merchant/status/track, order-rider helper and status tests; 29 tests/typecheck pass; no live order or push.
 
 2026-10-24 · fresh commit/push authorization for pending COD fix and rider handover feature; source already covered by 29 focused tests/typecheck.
+2026-12-05 · Replaced merchant kitchen alarm with loud Happy Bell tone (`order-alert.ts`, `merchant/page.tsx`, `order-alert.test.cjs`), added ServiceWorker/Notification API alerts on incoming placed orders, wakeLock, title blink & vibrate loop; verified typecheck, 40+29 tests, and next build (25/25 routes) on `main`.

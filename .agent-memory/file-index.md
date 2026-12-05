@@ -43,3 +43,5 @@ tests/order-placement.test.cjs · COD/coins dependency, fee boundaries, quote pa
 src/lib/order-rider.ts · validates rider contact; encodes/reads atomic handover event notes · verified@2026-10-24
 src/app/api/orders/[id]/status/route.ts · validates manual rider details and passes transaction note · verified@2026-10-24
 src/app/track/[orderId]/page.tsx · reads assigned rider contact for customer call link · verified@2026-10-24
+src/lib/order-alert.ts · Happy Bell synth chain, wake/vibrate/title alerts, OS notifications · verified@2026-12-05
+src/app/merchant/page.tsx · Happy Bell order alarm + popup notification controls · verified@2026-12-05

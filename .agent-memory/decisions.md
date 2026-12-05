@@ -25,3 +25,4 @@
 - 2026-10-24 user set Badagaon free delivery from INR 349, otherwise flat INR 29 across its zone; no per-km surcharge. User explicitly requested no tests for this task.
 
 - 2026-10-24 user approved only manual rider handover name/mobile and customer tracking display. Persist in existing atomic status-event note; no external rider integration or schema change.
+- 2026-12-05 user approved replacing merchant order alarm tone with attached Happy Bell synth (compressor + boost + waveshaper, 1900ms loop, vibration, title blink) + browser/SW notifications for new orders, committed and pushed directly to `main`.
