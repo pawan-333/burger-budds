@@ -1,4 +1,24 @@
-import {NextRequest,NextResponse} from 'next/server';
-export async function GET(req:NextRequest){const q=req.nextUrl.searchParams.get('q')?.trim();if(!q||q.length>200)return NextResponse.json({error:'Enter a locality or pincode'},{status:400});
- const key=process.env.MAPBOX_ACCESS_TOKEN;if(!key)return NextResponse.json({error:'Locality search is not configured. Use current location or the address map.'},{status:503});
- try{const r=await fetch('https://api.mapbox.com/geocoding/v5/mapbox.places/'+encodeURIComponent(q)+'.json?country=in&limit=1&access_token='+encodeURIComponent(key),{signal:AbortSignal.timeout(8000)});const d=await r.json();const c=d.features?.[0]?.center;return NextResponse.json(c?{location:{lat:c[1],lng:c[0]}}:{error:'No location found'});}catch{return NextResponse.json({error:'Location search unavailable'},{status:503});}}
+import { NextRequest, NextResponse } from "next/server";
+import { listOutlets } from "@/lib/server-db";
+import { resolveLocalityCoordinates } from "@/lib/location-search";
+
+export async function GET(req: NextRequest) {
+  const q = req.nextUrl.searchParams.get("q")?.trim();
+  if (!q || q.length > 200) {
+    return NextResponse.json({ error: "Enter a locality or pincode" }, { status: 400 });
+  }
+
+  const outlets = await listOutlets().catch(() => []);
+  const result = await resolveLocalityCoordinates(q, {
+    mapboxToken: process.env.MAPBOX_ACCESS_TOKEN,
+    outlets,
+  });
+
+  if (result.location) {
+    return NextResponse.json({ location: result.location }, { status: 200 });
+  }
+  return NextResponse.json(
+    { error: result.error || "Location search unavailable" },
+    { status: result.status }
+  );
+}

@@ -15,9 +15,14 @@ import { useApp } from "@/context/AppContext";
 interface ItemDetailModalProps {
   item: MenuItem | null;
   onClose: () => void;
+  isStoreOpen?: boolean;
 }
 
-export function ItemDetailModal({ item, onClose }: ItemDetailModalProps) {
+export function ItemDetailModal({
+  item,
+  onClose,
+  isStoreOpen = true,
+}: ItemDetailModalProps) {
   const { addToCart, specialInstructions, setSpecialInstructions } = useApp();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
@@ -178,10 +183,12 @@ export function ItemDetailModal({ item, onClose }: ItemDetailModalProps) {
                 </span>
               )}
             </div>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xs bg-status-openSoft text-status-open text-xs font-extrabold">
-              <Star className="w-3.5 h-3.5 fill-current" />
-              {item.rating.toFixed(1)}
-            </span>
+            {item.rating >= 4.0 && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xs bg-status-openSoft text-status-open text-xs font-extrabold">
+                <Star className="w-3.5 h-3.5 fill-current" />
+                {item.rating.toFixed(1)}
+              </span>
+            )}
           </div>
 
           <h2
@@ -403,8 +410,9 @@ export function ItemDetailModal({ item, onClose }: ItemDetailModalProps) {
 
         <button
           type="button"
-          disabled={!item.is_available}
+          disabled={!item.is_available || !isStoreOpen}
           onClick={() => {
+            if (!isStoreOpen) return;
             for (const group of item.addon_groups || []) {
               const count = selectedAddons.filter((sel) =>
                 group.addons.some((addon) => addon.id === sel.id)
@@ -437,7 +445,13 @@ export function ItemDetailModal({ item, onClose }: ItemDetailModalProps) {
           className="flex-1 min-h-[44px] px-4 rounded-xs bg-brand-primary hover:bg-brand-primaryHover disabled:opacity-50 text-text-onPrimary font-extrabold text-sm flex items-center justify-between shadow-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-offset-2 transition duration-fast"
         >
           <span>₹{lineTotal.toFixed(2)}</span>
-          <span>{item.is_available ? "Add to Cart" : "Unavailable"}</span>
+          <span>
+            {!item.is_available
+              ? "Unavailable"
+              : !isStoreOpen
+                ? "Outlet Closed"
+                : "Add to Cart"}
+          </span>
         </button>
       </div>
     </dialog>

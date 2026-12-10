@@ -9,13 +9,19 @@ import { useApp } from "@/context/AppContext";
 interface MenuItemCardProps {
   item: MenuItem;
   onSelectItem: (item: MenuItem) => void;
+  isStoreOpen?: boolean;
 }
 
-export function MenuItemCard({ item, onSelectItem }: MenuItemCardProps) {
+export function MenuItemCard({
+  item,
+  onSelectItem,
+  isStoreOpen = true,
+}: MenuItemCardProps) {
   const { getItemQtyInCart, updateSimpleItemQty } = useApp();
   const [expandedDesc, setExpandedDesc] = useState(false);
 
   const qty = getItemQtyInCart(item.id);
+  const canOrder = item.is_available && isStoreOpen;
   const hasCustomizations =
     (item.variants && item.variants.length > 0) ||
     (item.addon_groups && item.addon_groups.length > 0);
@@ -140,6 +146,15 @@ export function MenuItemCard({ item, onSelectItem }: MenuItemCardProps) {
             >
               Unavailable
             </button>
+          ) : qty === 0 && !isStoreOpen ? (
+            <button
+              type="button"
+              disabled
+              aria-label={`${item.name} — Outlet closed`}
+              className="w-full min-h-[38px] px-3 rounded-xs bg-surface-raised border border-border-muted text-text-muted font-extrabold text-xs cursor-not-allowed shadow-1"
+            >
+              Closed
+            </button>
           ) : qty === 0 ? (
             <button
               type="button"
@@ -171,15 +186,17 @@ export function MenuItemCard({ item, onSelectItem }: MenuItemCardProps) {
               </span>
               <button
                 type="button"
+                disabled={!canOrder}
                 onClick={() => {
+                  if (!canOrder) return;
                   if (hasCustomizations) {
                     onSelectItem(item);
                   } else {
                     updateSimpleItemQty(item, 1);
                   }
                 }}
-                aria-label={`Increase quantity of ${item.name}`}
-                className="min-w-[32px] min-h-[36px] rounded-xs hover:bg-brand-primaryHover flex items-center justify-center text-base font-extrabold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
+                aria-label={canOrder ? `Increase quantity of ${item.name}` : `${item.name} — Outlet closed`}
+                className="min-w-[32px] min-h-[36px] rounded-xs hover:bg-brand-primaryHover disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-base font-extrabold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
               >
                 +
               </button>

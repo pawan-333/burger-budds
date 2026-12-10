@@ -23,11 +23,9 @@ import { CancellationPolicyFooter } from "@/components/layout/OrderPageFooter";
 import { DietBadge } from "@/components/ui/DietBadge";
 import { useApp } from "@/context/AppContext";
 import {
-  DEFAULT_OUTLET_SLUG,
   SEED_COUPONS,
-  SEED_ITEMS,
-  SEED_OUTLET,
 } from "@/lib/seed-data";
+import { outletHours } from "@/lib/outlet-hours";
 import {
   computeAutoDiscount,
   FREE_DELIVERY_MINIMUM,
@@ -45,6 +43,7 @@ import {
 export default function CheckoutPage() {
   const router = useRouter();
   const {
+    hydrated,
     activeOutlet,
     orderType,
     setOrderType,
@@ -68,12 +67,14 @@ export default function CheckoutPage() {
     notifyRealtimeUpdate,
   } = useApp();
 
-  const [menuItems, setMenuItems] = useState<MenuItem[]>(SEED_ITEMS);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>(() =>
     getAutoDiscountRule(activeOutlet).allowLegacyCoupons ? SEED_COUPONS : []
   );
   const [pricingOutlet, setPricingOutlet] = useState<Outlet | null>(null);
   const outletForPricing = pricingOutlet?.slug === activeOutlet.slug ? pricingOutlet : activeOutlet;
+  const outletStatus = outletHours(outletForPricing);
+  const isStoreOpen = outletStatus.open;
   const autoOffer = getAutoDiscountRule(outletForPricing);
   const visibleCoupons = autoOffer.allowLegacyCoupons ? coupons : [];
   const effectiveCouponCode = autoOffer.allowLegacyCoupons ? couponCode : null;
@@ -110,19 +111,24 @@ export default function CheckoutPage() {
     }
   }, [autoOffer.allowLegacyCoupons, couponCode, setCouponCode]);
 
-  // Fetch live menu & coupons
+  // Fetch live menu & coupons only after persisted activeOutlet hydrates
   useEffect(() => {
+    if (!hydrated) return;
+    setMenuItems([]);
+    setPricingOutlet(null);
     const controller = new AbortController();
     fetch(`/api/menu?outlet=${activeOutlet.slug}`, { cache: "no-store", signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data.outlet && data.outlet.slug !== activeOutlet.slug) return;
         if (Array.isArray(data.items)) setMenuItems(data.items);
         if (Array.isArray(data.coupons)) setCoupons(data.coupons);
         if (data.outlet?.slug === activeOutlet.slug) setPricingOutlet(data.outlet);
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [activeOutlet.slug]);
+  }, [hydrated, activeOutlet.slug]);
 
   // Recompute server-side bill whenever cart/coupon/wallet/address/orderType changes
   const fetchServerBill = useCallback(async () => {
@@ -185,6 +191,11 @@ export default function CheckoutPage() {
 
   const handlePlaceOrder = async () => {
     setOrderError(null);
+
+    if (!isStoreOpen) {
+      setOrderError(`${outletForPricing.name} is currently closed (${outletStatus.label}). Please try again during store hours.`);
+      return;
+    }
 
     if (orderType === "delivery" && !selectedAddress) {
       openAddressModal();
@@ -320,7 +331,21 @@ export default function CheckoutPage() {
             </Link>
           </div>
         ) : (
-          /* Desktop: Two Columns (Left: Items/Upsell/Savings, Right: Delivery + Bill + CTA) */
+          <>
+          {!isStoreOpen && (
+            <div
+              role="alert"
+              className="mb-4 p-3.5 rounded-md bg-status-errorSoft border border-status-error/30 text-status-error text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>
+                {outletForPricing.name} is currently closed ({outletStatus.label}). New orders are paused until the store reopens.
+              </span>
+              <Link href="/stores" className="underline font-extrabold text-status-error">
+                Check open stores
+              </Link>
+            </div>
+          )}
+          {/* Desktop: Two Columns (Left: Items/Upsell/Savings, Right: Delivery + Bill + CTA) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* LEFT COLUMN */}
             <div className="lg:col-span-7 space-y-5">
@@ -405,11 +430,12 @@ export default function CheckoutPage() {
                             </span>
                             <button
                               type="button"
+                              disabled={!isStoreOpen}
                               onClick={() =>
-                                updateLineQty(line.cartItemId, 1)
+                                isStoreOpen && updateLineQty(line.cartItemId, 1)
                               }
-                              aria-label={`Increase quantity of ${line.name}`}
-                              className="w-8 h-full flex items-center justify-center text-sm hover:bg-brand-primaryHover"
+                              aria-label={isStoreOpen ? `Increase quantity of ${line.name}` : `${line.name} — Outlet closed`}
+                              className="w-8 h-full flex items-center justify-center text-sm hover:bg-brand-primaryHover disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               +
                             </button>
@@ -465,7 +491,7 @@ export default function CheckoutPage() {
               </section>
 
               {/* SECTION 2: Craving More? (Horizontal Carousel of Upsell Items with + Button) */}
-              {upsellItems.length > 0 && (
+              {upsellItems.length > 0 && isStoreOpen && (
                 <section
                   aria-labelledby="craving-more-heading"
                   className="rounded-md bg-surface-base border border-border-subtle p-4 sm:p-5 shadow-card space-y-3"
@@ -493,9 +519,17 @@ export default function CheckoutPage() {
                           <div className="relative h-24 w-full rounded-xs overflow-hidden bg-surface-base mb-2">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
-                              src={up.image_url}
+                              src={up.image_url || "/logo.png"}
                               alt={up.name}
-                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (!img.dataset.fallbackApplied) {
+                                  img.dataset.fallbackApplied = "1";
+                                  img.src = "/logo.png";
+                                  img.className = "w-full h-full object-contain p-3 bg-surface-base";
+                                }
+                              }}
+                              className={`w-full h-full ${up.image_url ? "object-cover" : "object-contain p-3"}`}
                             />
                             <span className="absolute top-1.5 left-1.5 bg-surface-base/90 p-0.5 rounded-xs">
                               <DietBadge diet={up.diet} size="sm" />
@@ -891,7 +925,15 @@ export default function CheckoutPage() {
 
                 {/* SECTION 7: Sticky CTA ("Select Delivery Address" -> "Pay ₹X") */}
                 <div className="pt-2">
-                  {orderType === "delivery" && !selectedAddress ? (
+                  {!isStoreOpen ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="w-full min-h-[50px] rounded-xs bg-surface-raised border border-border-muted text-text-muted font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 cursor-not-allowed"
+                    >
+                      <span>Outlet Currently Closed</span>
+                    </button>
+                  ) : orderType === "delivery" && !selectedAddress ? (
                     <button
                       type="button"
                       onClick={openAddressModal}
@@ -934,13 +976,22 @@ export default function CheckoutPage() {
               </section>
             </div>
           </div>
+          </>
         )}
       </main>
 
       {/* Mobile Sticky Bottom CTA Bar */}
       {cartItems.length > 0 && (
         <div className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-surface-base border-t border-border-muted p-3 shadow-floating">
-          {orderType === "delivery" && !selectedAddress ? (
+          {!isStoreOpen ? (
+            <button
+              type="button"
+              disabled
+              className="w-full min-h-[48px] rounded-xs bg-surface-raised border border-border-muted text-text-muted font-extrabold text-sm flex items-center justify-center cursor-not-allowed"
+            >
+              Outlet Currently Closed
+            </button>
+          ) : orderType === "delivery" && !selectedAddress ? (
             <button
               type="button"
               onClick={openAddressModal}

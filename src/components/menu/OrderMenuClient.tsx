@@ -74,6 +74,8 @@ export function OrderMenuClient({
   const [categories] = useState<Category[]>(initialCategories);
   const [items, setItems] = useState<MenuItem[]>(initialItems);
   const [coupons] = useState<Coupon[]>(initialCoupons);
+  const outletStatus = outletHours(outlet);
+  const isStoreOpen = outletStatus.open;
   const autoOffer = getAutoDiscountRule(outlet);
   const visibleCoupons = autoOffer.allowLegacyCoupons ? coupons : [];
   const estimatedAutoDiscount = computeAutoDiscount(cartSubtotal, autoOffer);
@@ -275,12 +277,12 @@ export function OrderMenuClient({
                 </button>
                 <span
                   className={`px-2.5 py-0.5 rounded-pill text-xs font-extrabold uppercase tracking-wider ${
-                    outletHours(outlet).open
+                    isStoreOpen
                       ? "bg-status-open text-text-onSecondary"
                       : "bg-status-error text-text-onSecondary"
                   }`}
                 >
-                  {outletHours(outlet).open ? "OPEN" : "CLOSED"}
+                  {isStoreOpen ? "OPEN" : "CLOSED"}
                 </span>
               </div>
 
@@ -292,7 +294,9 @@ export function OrderMenuClient({
                 <span>•</span>
                 <span className="inline-flex items-center gap-1">
                   <Clock className="w-4 h-4 text-brand-secondary" />
-                  {outlet.prep_time_min + (outlet.avg_delivery_min ?? 20)} Mins
+                  {isStoreOpen
+                    ? `${outlet.prep_time_min + (outlet.avg_delivery_min ?? 20)} Mins`
+                    : outletStatus.label}
                 </span>
                 {selectedAddress && (
                   <>
@@ -332,6 +336,20 @@ export function OrderMenuClient({
             </div>
           </div>
 
+          {!isStoreOpen && (
+            <div
+              role="status"
+              className="mt-3 p-3 rounded-xs bg-status-errorSoft border border-status-error/30 text-status-error text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>
+                This outlet is currently closed ({outletStatus.label}). Browse the menu below — ordering opens during store hours.
+              </span>
+              <Link href="/stores" className="underline font-extrabold text-status-error">
+                Check other stores
+              </Link>
+            </div>
+          )}
+
           {/* Expandable Outlet Info Card */}
           {showOutletInfo && (
             <div className="mt-4 pt-3 border-t border-border-subtle grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-text-secondary bg-surface-raised p-3.5 rounded-xs">
@@ -346,8 +364,8 @@ export function OrderMenuClient({
                   Store Hours & Contact
                 </p>
                 <p>
-                  {outletHours(outlet).label} •{" "}
-                  {outlet.phone}
+                  {outletStatus.label}
+                  {outlet.phone ? ` • ${outlet.phone}` : ""}
                 </p>
               </div>
               <div>
@@ -384,7 +402,7 @@ export function OrderMenuClient({
                   {visibleCoupons[0]
                     ? visibleCoupons[0].description
                     : estimatedAutoDiscount > 0
-                      ? `20% offer unlocked! Saving ₹${estimatedAutoDiscount} automatically at checkout`
+                      ? `${autoOffer.percent}% offer unlocked! Saving ₹${estimatedAutoDiscount} automatically at checkout`
                       : cartSubtotal > 0
                         ? `Add items worth ₹${autoOfferShortfall} more to save ${autoOffer.percent}% (up to ₹${autoOffer.maxDiscount})`
                         : `Automatically applied at checkout on ₹${autoOffer.minOrder}+ orders — no coupon code needed!`}
@@ -551,49 +569,55 @@ export function OrderMenuClient({
             </button>
 
             {/* Veg */}
-            <button
-              type="button"
-              onClick={() => toggleDietFilter("veg")}
-              aria-pressed={selectedDiets.includes("veg")}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-pill text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 border transition duration-fast ${
-                selectedDiets.includes("veg")
-                  ? "bg-brand-secondarySoft text-veg border-veg ring-1 ring-veg"
-                  : "bg-surface-base text-text-primary border-border-muted hover:bg-surface-raised"
-              }`}
-            >
-              <DietBadge diet="veg" size="sm" />
-              <span>Veg</span>
-            </button>
+            {items.some((i) => i.diet === "veg") && (
+              <button
+                type="button"
+                onClick={() => toggleDietFilter("veg")}
+                aria-pressed={selectedDiets.includes("veg")}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-pill text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 border transition duration-fast ${
+                  selectedDiets.includes("veg")
+                    ? "bg-brand-secondarySoft text-veg border-veg ring-1 ring-veg"
+                    : "bg-surface-base text-text-primary border-border-muted hover:bg-surface-raised"
+                }`}
+              >
+                <DietBadge diet="veg" size="sm" />
+                <span>Veg</span>
+              </button>
+            )}
 
             {/* Non-Veg */}
-            <button
-              type="button"
-              onClick={() => toggleDietFilter("nonveg")}
-              aria-pressed={selectedDiets.includes("nonveg")}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-pill text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 border transition duration-fast ${
-                selectedDiets.includes("nonveg")
-                  ? "bg-status-errorSoft text-nonveg border-nonveg ring-1 ring-nonveg"
-                  : "bg-surface-base text-text-primary border-border-muted hover:bg-surface-raised"
-              }`}
-            >
-              <DietBadge diet="nonveg" size="sm" />
-              <span>Non-Veg</span>
-            </button>
+            {items.some((i) => i.diet === "nonveg") && (
+              <button
+                type="button"
+                onClick={() => toggleDietFilter("nonveg")}
+                aria-pressed={selectedDiets.includes("nonveg")}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-pill text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 border transition duration-fast ${
+                  selectedDiets.includes("nonveg")
+                    ? "bg-status-errorSoft text-nonveg border-nonveg ring-1 ring-nonveg"
+                    : "bg-surface-base text-text-primary border-border-muted hover:bg-surface-raised"
+                }`}
+              >
+                <DietBadge diet="nonveg" size="sm" />
+                <span>Non-Veg</span>
+              </button>
+            )}
 
             {/* Egg */}
-            <button
-              type="button"
-              onClick={() => toggleDietFilter("egg")}
-              aria-pressed={selectedDiets.includes("egg")}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-pill text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 border transition duration-fast ${
-                selectedDiets.includes("egg")
-                  ? "bg-status-warningSoft text-text-primary border-egg ring-1 ring-egg"
-                  : "bg-surface-base text-text-primary border-border-muted hover:bg-surface-raised"
-              }`}
-            >
-              <DietBadge diet="egg" size="sm" />
-              <span>Egg</span>
-            </button>
+            {items.some((i) => i.diet === "egg") && (
+              <button
+                type="button"
+                onClick={() => toggleDietFilter("egg")}
+                aria-pressed={selectedDiets.includes("egg")}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-pill text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 border transition duration-fast ${
+                  selectedDiets.includes("egg")
+                    ? "bg-status-warningSoft text-text-primary border-egg ring-1 ring-egg"
+                    : "bg-surface-base text-text-primary border-border-muted hover:bg-surface-raised"
+                }`}
+              >
+                <DietBadge diet="egg" size="sm" />
+                <span>Egg</span>
+              </button>
+            )}
 
             {/* On Offer */}
             <button
@@ -759,7 +783,7 @@ export function OrderMenuClient({
                 </p>
                 <p className="text-xs text-text-secondary">
                   Try clearing &ldquo;In Stock&rdquo; or dietary filters to view
-                  all 10 Burger Budds specialties.
+                  all {items.length} menu items.
                 </p>
                 <button
                   type="button"
@@ -799,6 +823,7 @@ export function OrderMenuClient({
                         <MenuItemCard
                           key={item.id}
                           item={item}
+                          isStoreOpen={isStoreOpen}
                           onSelectItem={(it) => setSelectedModalItem(it)}
                         />
                       ))}
@@ -936,6 +961,7 @@ export function OrderMenuClient({
       {/* Item Customization Modal */}
       <ItemDetailModal
         item={selectedModalItem}
+        isStoreOpen={isStoreOpen}
         onClose={() => setSelectedModalItem(null)}
       />
 

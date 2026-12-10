@@ -32,6 +32,7 @@ interface AddToCartInput {
 }
 
 interface AppContextValue {
+  hydrated: boolean;
   activeOutlet: Outlet;
   selectOutlet: (outlet: Outlet) => void;
   cartId: string;
@@ -480,6 +481,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AppContextValue>(
     () => ({
+      hydrated,
       activeOutlet, selectOutlet,
       cartId,
       orderType,
@@ -525,6 +527,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       notifyRealtimeUpdate,
     }),
     [
+      hydrated,
       activeOutlet, selectOutlet,
       cartId,
       orderType,

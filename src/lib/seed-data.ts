@@ -475,7 +475,7 @@ export const SEED_ITEMS: MenuItem[] = [
     price: 149,
     original_price: 169,
     image_url:
-      "https://images.unsplash.com/photo-1576107232684-1279f3908594?auto=format&fit=crop&w=800&q=80",
+      "https://images.pexels.com/photos/1583884/pexels-photo-1583884.jpeg?auto=compress&cs=tinysrgb&w=600",
     diet: "veg",
     is_available: true,
     is_bestseller: true,

@@ -64,3 +64,5 @@ src/lib/menu-admin.ts · Menu image magic-bytes/URL checks, new-item & addon-gro
 src/lib/menu-image-upload.ts · Client canvas resize/compression + multipart upload helper to /api/menu/image · verified@2026-12-11
 src/app/api/menu/image/route.ts · Staff-authorized image upload to Supabase Storage menu-images bucket · verified@2026-12-11
 src/components/merchant/AddonGroupsEditor.tsx · Reusable merchant custom add-on groups and options editor UI · verified@2026-12-11
+src/lib/location-search.ts · Pincode/locality outlet matcher + Mapbox/Nominatim geocoding fallback · verified@2026-12-11
+tests/customer-audit-fixes.test.cjs · Unit & contract tests for geocoding, closed-store guards, ratings, customer nav · verified@2026-12-11

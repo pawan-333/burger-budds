@@ -11,8 +11,6 @@ import {
   Phone,
   Search,
   ShoppingBag,
-  Smartphone,
-  Store,
   Truck,
   User,
   X,
@@ -289,13 +287,6 @@ export function GlobalHeader({ totalMenuItems = 10 }: GlobalHeaderProps) {
           </ul>
 
           <div className="flex items-center gap-4">
-            <Link
-              href="/merchant"
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-pill bg-brand-primary text-text-onPrimary font-extrabold text-xs hover:bg-brand-primaryHover transition duration-fast"
-            >
-              <Store className="w-3.5 h-3.5" />
-              <span>Merchant App (Live POS)</span>
-            </Link>
             <a
               href={activeOutlet.phone ? `tel:${activeOutlet.phone}` : "/contact"}
               className="inline-flex items-center gap-1.5 text-text-onSecondary hover:underline"
@@ -363,15 +354,6 @@ export function GlobalHeader({ totalMenuItems = 10 }: GlobalHeaderProps) {
                     <span>Track Live Order</span>
                   </Link>
                 </li>
-                <li>
-                  <Link
-                    href="/merchant"
-                    className="min-h-[44px] px-3 py-2.5 rounded-xs flex items-center gap-2 text-base font-bold text-brand-primary hover:bg-brand-secondaryDark"
-                  >
-                    <Store className="w-4 h-4" />
-                    <span>Merchant App (PWA)</span>
-                  </Link>
-                </li>
               </ul>
             </div>
 
@@ -383,11 +365,11 @@ export function GlobalHeader({ totalMenuItems = 10 }: GlobalHeaderProps) {
                 Order Online
               </Link>
               <Link
-                href="/merchant"
+                href="/stores"
                 className="w-full min-h-[44px] rounded-xs bg-brand-primary text-text-onPrimary font-extrabold text-sm flex items-center justify-center gap-2 shadow-1 hover:bg-brand-primaryHover transition duration-fast"
               >
-                <Smartphone className="w-4 h-4" />
-                <span>Download The App</span>
+                <MapPin className="w-4 h-4" />
+                <span>Find Nearest Store</span>
               </Link>
               <a
                 href={activeOutlet.phone ? `tel:${activeOutlet.phone}` : "/contact"}

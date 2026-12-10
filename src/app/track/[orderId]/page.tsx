@@ -184,13 +184,6 @@ export default function OrderTrackingPage() {
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Menu</span>
           </Link>
-          <Link
-            href="/merchant"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xs bg-brand-secondary text-text-onSecondary text-xs font-extrabold"
-          >
-            <Store className="w-3.5 h-3.5 text-brand-primary" />
-            <span>Open Merchant POS to Update Status Live →</span>
-          </Link>
         </div>
 
         {loading ? (

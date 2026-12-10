@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { MapPin, Phone, ShieldCheck, Store } from "lucide-react";
+import { MapPin, Phone, ShieldCheck } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
 export function GlobalFooter() {
@@ -102,15 +102,6 @@ export function GlobalFooter() {
             <li>
               <Link href="/refund-policy" className="hover:underline">
                 Refund & Cancellation Policy
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/merchant"
-                className="inline-flex items-center gap-1 text-brand-primary font-extrabold hover:underline"
-              >
-                <Store className="w-3.5 h-3.5" />
-                Merchant Partner App (PWA)
               </Link>
             </li>
           </ul>
