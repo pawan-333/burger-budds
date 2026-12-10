@@ -1,7 +1,7 @@
 import { getVerifiedUser } from '@/lib/supabase/server';
 import { getSupabaseAdminClient } from '@/lib/server-db';
-export async function authorize(outletId?: string, brandOnly = false) {
- const user=await getVerifiedUser(); if(!user) return null;
+export async function authorize(outletId?: string, brandOnly = false, request?: Request) {
+ const user=await getVerifiedUser(request); if(!user) return null;
  const client=getSupabaseAdminClient(); if(!client) return null;
  const {data:admin}=await client.from('super_admins').select('user_id').eq('user_id',user.id).maybeSingle();
  const {data:brand}=await client.from('brand_memberships').select('user_id').eq('user_id',user.id).maybeSingle();

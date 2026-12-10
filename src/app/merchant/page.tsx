@@ -40,7 +40,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { MerchantLogin } from "@/components/merchant/MerchantLogin";
 import { PUBLIC_MERCHANT_ACCESS } from "@/lib/site-access";
 import { verifyMerchantAccess } from "@/lib/merchant-access";
-import { outletHours } from "@/lib/outlet-hours";
+import { normalizeTimeString, outletHours } from "@/lib/outlet-hours";
 import { parseRiderDetails } from "@/lib/order-rider";
 import { collectionLabel } from "@/lib/payment-collection";
 import { getAutoDiscountRule } from "@/lib/pricing";
@@ -109,6 +109,15 @@ export default function MerchantAppPage() {
   const [savingControls, setSavingControls] = useState(false);
   const [controlError, setControlError] = useState<string | null>(null);
   const [controlMessage, setControlMessage] = useState("");
+  const [openTimeInput, setOpenTimeInput] = useState("11:00");
+  const [closeTimeInput, setCloseTimeInput] = useState("21:30");
+
+  useEffect(() => {
+    const openNormalized = normalizeTimeString(outlet.timings?.open || "", false);
+    const closeNormalized = normalizeTimeString(outlet.timings?.close || "", true);
+    if (openNormalized) setOpenTimeInput(openNormalized);
+    if (closeNormalized) setCloseTimeInput(closeNormalized === "24:00" ? "00:00" : closeNormalized);
+  }, [outlet.id, outlet.timings?.open, outlet.timings?.close]);
 
   // Audio Alarm & Browser Notification State
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
@@ -473,9 +482,15 @@ export default function MerchantAppPage() {
         it.id === itemId ? { ...it, is_available: isAvailable } : it
       )
     );
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (typeof getSupabaseBrowserClient === "function") {
+      const session = await getSupabaseBrowserClient()?.auth.getSession();
+      const token = session?.data.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
     await fetch("/api/menu", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         action: "update_item",
         itemId,
@@ -490,9 +505,15 @@ export default function MerchantAppPage() {
     setItems((prev) =>
       prev.map((it) => (it.id === itemId ? { ...it, price: newPrice } : it))
     );
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (typeof getSupabaseBrowserClient === "function") {
+      const session = await getSupabaseBrowserClient()?.auth.getSession();
+      const token = session?.data.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
     await fetch("/api/menu", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         action: "update_item",
         itemId,
@@ -513,9 +534,15 @@ export default function MerchantAppPage() {
           : it
       )
     );
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (typeof getSupabaseBrowserClient === "function") {
+      const session = await getSupabaseBrowserClient()?.auth.getSession();
+      const token = session?.data.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
     await fetch("/api/menu", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         action: "toggle_category_stock",
         categoryId,
@@ -530,6 +557,7 @@ export default function MerchantAppPage() {
     prep_time_min?: number;
     delivery_enabled?: boolean;
     pause_minutes?: number;
+    timings?: { open: string; close: string };
   }) => {
     if (controlPending.current) return;
     controlPending.current = true;
@@ -540,16 +568,28 @@ export default function MerchantAppPage() {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (typeof getSupabaseBrowserClient === "function") {
+        const session = await getSupabaseBrowserClient()?.auth.getSession();
+        const token = session?.data.session?.access_token;
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
       const res = await fetch("/api/menu", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers,
         signal: controller.signal,
         body: JSON.stringify({ action: "update_outlet", outletSlug: merchantSlug, ...patch }),
       });
       const data = await res.json();
       if (!res.ok || !data.outlet) throw new Error(data.error || "Could not save store settings.");
       setOutlet(data.outlet);
-      setControlMessage(patch.pause_minutes ? "Orders paused for " + patch.pause_minutes + " minutes." : "Store settings saved. " + outletHours(data.outlet).label);
+      setControlMessage(
+        patch.pause_minutes
+          ? "Orders paused for " + patch.pause_minutes + " minutes."
+          : patch.timings
+            ? "Opening hours saved (" + patch.timings.open + " – " + patch.timings.close + " IST). " + outletHours(data.outlet).label
+            : "Store settings saved. " + outletHours(data.outlet).label
+      );
       notifyRealtimeUpdate("menu_updated", data.outlet);
     } catch (error) {
       setControlError(error instanceof Error && error.name !== "AbortError" ? error.message : "Save timed out. Please retry.");
@@ -716,7 +756,7 @@ export default function MerchantAppPage() {
               </div>
               <p className="text-[11px] text-text-onSecondary/85">
                 {outlet.name} • Store is{" "}
-                <strong>{outletStatus.open ? "OPEN" : "CLOSED"}</strong>
+                <strong>{outletStatus.open ? "OPEN" : "CLOSED"}</strong> ({outletStatus.label})
               </p>
             </div>
           </div>
@@ -1441,28 +1481,41 @@ export default function MerchantAppPage() {
         {activeScreen === "controls" && (
           <fieldset disabled={savingControls} aria-busy={savingControls} className="grid grid-cols-1 md:grid-cols-2 gap-6 disabled:opacity-60">
             <section className="rounded-md bg-surface-base border border-border-subtle p-5 shadow-card space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-extrabold">
-                    Outlet Status (Open / Close)
-                  </h2>
-                  <p className="text-xs text-text-secondary">
-                    Immediately open or close {outlet.name} for online orders
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-base font-extrabold">
+                      Outlet Status (Open / Close)
+                    </h2>
+                    <span className={`px-2 py-0.5 rounded-pill text-[11px] font-extrabold ${outletStatus.open ? "bg-status-openSoft text-status-open" : "bg-status-errorSoft text-status-error"}`}>
+                      {outletStatus.open ? "LIVE: OPEN" : "LIVE: CLOSED"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-text-secondary mt-1">
+                    {outletStatus.reason === "manual_closed"
+                      ? "Manually closed. Turn Store Switch ON to accept orders during store hours."
+                      : outletStatus.reason === "paused"
+                        ? "Temporarily paused for kitchen load."
+                        : outletStatus.reason === "hours_missing"
+                          ? "Opening & closing timings are not configured yet."
+                          : outletStatus.reason === "outside_hours"
+                            ? `Outside scheduled IST hours (${outlet.timings?.open || "--:--"} – ${outlet.timings?.close || "--:--"}).`
+                            : `Accepting online orders (${outletStatus.label}).`}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() =>
-                    handleUpdateOutletControls({ is_open: !outletStatus.open })
+                    handleUpdateOutletControls({ is_open: !outlet.is_open })
                   }
                   className={`min-h-[44px] px-5 rounded-xs font-extrabold text-xs inline-flex items-center gap-2 ${
-                    outletStatus.open
+                    outlet.is_open
                       ? "bg-status-open text-text-onSecondary"
                       : "bg-status-error text-text-onSecondary"
                   }`}
                 >
                   <Power className="w-4 h-4" />
-                  <span>{outletStatus.open ? "STORE OPEN" : "STORE CLOSED"}</span>
+                  <span>{outlet.is_open ? "STORE SWITCH: ON" : "STORE SWITCH: OFF"}</span>
                 </button>
               </div>
 
@@ -1556,6 +1609,70 @@ export default function MerchantAppPage() {
                     : "Delivery OFF"}
                 </button>
               </div>
+            </section>
+
+            <section className="md:col-span-2 rounded-md bg-surface-base border border-border-subtle p-5 shadow-card space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold">
+                    Store Opening &amp; Closing Timings (IST)
+                  </h2>
+                  <p className="text-xs text-text-secondary">
+                    Saved schedule: {outlet.timings?.open || "Not set"} – {outlet.timings?.close || "Not set"} IST. Customers can only order inside these hours when Store Switch is ON.
+                  </p>
+                </div>
+              </div>
+              <form
+                className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!openTimeInput || !closeTimeInput || openTimeInput === closeTimeInput) {
+                    setControlError("Opening and closing times must be different.");
+                    return;
+                  }
+                  void handleUpdateOutletControls({
+                    timings: { open: openTimeInput, close: closeTimeInput },
+                  });
+                }}
+              >
+                <div className="space-y-1">
+                  <label htmlFor="outlet-open-time" className="block text-xs font-bold">
+                    Opening time (IST)
+                  </label>
+                  <input
+                    id="outlet-open-time"
+                    type="time"
+                    required
+                    value={openTimeInput}
+                    onChange={(event) => setOpenTimeInput(event.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xs border border-border-muted bg-surface-base text-sm font-bold"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="outlet-close-time" className="block text-xs font-bold">
+                    Closing time (IST)
+                  </label>
+                  <input
+                    id="outlet-close-time"
+                    type="time"
+                    required
+                    value={closeTimeInput}
+                    onChange={(event) => setCloseTimeInput(event.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xs border border-border-muted bg-surface-base text-sm font-bold"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="min-h-[44px] px-5 rounded-xs bg-brand-primary hover:bg-brand-primaryHover text-text-onPrimary font-extrabold text-xs"
+                >
+                  Save Store Timings
+                </button>
+              </form>
+              {openTimeInput && closeTimeInput && closeTimeInput < openTimeInput && (
+                <p className="text-xs text-text-secondary">
+                  Overnight schedule detected: store closes after midnight ({closeTimeInput} IST next day).
+                </p>
+              )}
             </section>
           </fieldset>
         )}
