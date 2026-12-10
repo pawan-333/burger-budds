@@ -38,7 +38,7 @@ export default function RiderPage() {
     setReady(true);
   }, []);
   if (!ready) return <main className="p-6">Loading…</main>;
-  if (returned || payment || message) return <main className="mx-auto max-w-lg space-y-4 p-6"><h1 className="text-xl font-bold">Burger Budds · Delivery payment</h1><p>{returned ? "Payment attempt finished. Ask your rider to refresh and verify the payment before paying again." : "Confirm the merchant name and order amount in Cashfree checkout before paying."}</p>{payment?.mode === "sandbox" && <p className="font-bold">TEST PAYMENT · No real money</p>}{message && <p role="status">{message}</p>}{payment && <button disabled={busy} className={`${buttonClass} bg-brand-primary`} onClick={async () => { setBusy(true); setMessage(""); try { await openCashfreeSession(payment); } catch (err) { setMessage(err instanceof Error ? err.message : "Payment unavailable."); } finally { setBusy(false); } }}>{busy ? "Opening…" : "Open UPI checkout"}</button>}</main>;
+  if (returned || payment || message) return <main className="mx-auto max-w-lg space-y-4 p-6"><h1 className="text-xl font-bold">Burger Budds · Delivery payment</h1><p>{returned ? "Payment attempt finished. Tap below to return and verify payment status." : "Confirm the merchant name and order amount in Cashfree checkout before paying."}</p>{payment?.mode === "sandbox" && <p className="font-bold">TEST PAYMENT · No real money</p>}{message && <p role="status">{message}</p>}{payment && <button disabled={busy} className={`${buttonClass} bg-brand-primary`} onClick={async () => { setBusy(true); setMessage(""); try { await openCashfreeSession(payment); } catch (err) { setMessage(err instanceof Error ? err.message : "Payment unavailable."); } finally { setBusy(false); } }}>{busy ? "Opening…" : "Open UPI checkout"}</button>}{returned && <button type="button" className={`${buttonClass} bg-brand-secondary text-white`} onClick={() => { window.history.replaceState(null, "", window.location.pathname); setReturned(false); setPayment(null); setMessage(""); }}>Back to Rider Dashboard</button>}</main>;
   return <RiderDashboard />;
 }
 
@@ -56,6 +56,8 @@ function RiderDashboard() {
   const [password, setPassword] = useState("");
   const [signingIn, setSigningIn] = useState(false);
   const [paymentQr, setPaymentQr] = useState<{ orderId: string; dataUrl: string; mode: "sandbox" | "production" } | null>(null);
+  const [paymentSession, setPaymentSession] = useState<{ orderId: string; paymentSessionId: string; mode: "sandbox" | "production" } | null>(null);
+  const [cardAlert, setCardAlert] = useState<{ orderId: string; text: string } | null>(null);
   const request = useRef<AbortController | null>(null);
   const revision = useRef(0);
   const fetching = useRef(false);
@@ -75,7 +77,7 @@ function RiderDashboard() {
         fetching.current = false;
         saving.current = false;
         pollAllowed.current = true;
-        setData(null); setError(""); setActionMessage(""); setConfirmId(null); setPendingId(null); setPaymentQr(null);
+        setData(null); setError(""); setActionMessage(""); setConfirmId(null); setPendingId(null); setPaymentQr(null); setPaymentSession(null); setCardAlert(null);
         setUserId(nextUser);
       }
     });
@@ -146,7 +148,7 @@ function RiderDashboard() {
   }
 
   async function signOut() {
-    revision.current++; request.current?.abort(); setData(null); setConfirmId(null); setPaymentQr(null);
+    revision.current++; request.current?.abort(); setData(null); setConfirmId(null); setPaymentQr(null); setPaymentSession(null); setCardAlert(null);
     try {
       const result = await getSupabaseBrowserClient()?.auth.signOut({ scope: "local" });
       if (result?.error) throw new Error("Sign-out failed. Please retry.");
@@ -185,7 +187,7 @@ function RiderDashboard() {
 
   async function paymentAction(order: RiderDelivery, action: "start" | "check") {
     if (saving.current || !navigator.onLine) return;
-    saving.current = true; setPendingId(order.id); setActionMessage("");
+    saving.current = true; setPendingId(order.id); setActionMessage(""); setCardAlert(null);
     const ticket = ++revision.current; request.current?.abort(); fetching.current = false; setLoading(false);
     const controller = new AbortController(); request.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 20000);
@@ -198,13 +200,26 @@ function RiderDashboard() {
       if (ticket !== revision.current) return;
       if (!response.ok) throw new Error(body.error || "Payment unavailable.");
       if (body.qrCode) {
+        setPaymentSession(null);
         setPaymentQr({ orderId: order.id, dataUrl: body.qrCode, mode: body.mode });
-        setActionMessage(body.mode === "sandbox" ? "TEST QR ready. No real money will be collected." : "Cashfree UPI QR ready. Keep it open until payment is verified.");
+        const msg = body.mode === "sandbox" ? "TEST QR ready. No real money will be collected." : "Cashfree UPI QR ready. Keep it open until payment is verified.";
+        setActionMessage(msg); setCardAlert({ orderId: order.id, text: msg });
+      } else if (body.paymentSessionId) {
+        setPaymentQr(null);
+        setPaymentSession({ orderId: order.id, paymentSessionId: body.paymentSessionId, mode: body.mode });
+        const msg = body.mode === "sandbox" ? "TEST UPI checkout ready. Tap Open Cashfree UPI Checkout." : "Direct QR unavailable — tap Open Cashfree UPI Checkout to display Cashfree UPI QR or pay via UPI app.";
+        setActionMessage(msg); setCardAlert({ orderId: order.id, text: msg });
       } else {
-        if (body.paid || body.expired || body.delivered) setPaymentQr(null);
-        setActionMessage(body.delivered ? "Cashfree payment verified. Order delivered automatically." : body.paid ? "UPI payment verified. Do not collect again." : body.expired ? "UPI expired. Cash collection is now available. Any late payment needs store review." : "UPI is pending. Do not collect cash or ask the customer to pay again.");
+        if (body.paid || body.expired || body.delivered) { setPaymentQr(null); setPaymentSession(null); }
+        const msg = body.delivered ? "Cashfree payment verified. Order delivered automatically." : body.paid ? "UPI payment verified. Do not collect again." : body.expired ? "UPI expired. Cash collection is now available. Any late payment needs store review." : "UPI is pending. Do not collect cash or ask the customer to pay again.";
+        setActionMessage(msg); setCardAlert({ orderId: order.id, text: msg });
       }
-    } catch (err) { if (ticket === revision.current) setActionMessage(err instanceof Error ? err.message : "Payment unavailable. Check status before retrying."); }
+    } catch (err) {
+      if (ticket === revision.current) {
+        const msg = err instanceof Error ? err.message : "Payment unavailable. Check status before retrying.";
+        setActionMessage(msg); setCardAlert({ orderId: order.id, text: msg });
+      }
+    }
     finally { window.clearTimeout(timeout); if (ticket === revision.current) { saving.current = false; setPendingId(null); void load(); } }
   }
 
@@ -270,7 +285,9 @@ function RiderDashboard() {
                       <p className="text-sm font-bold">Collect {money(order.cod_due)} · Cash or UPI</p>
                       <div className="flex flex-wrap gap-2"><button className={`${buttonClass} border border-border-muted`} disabled={!!pendingId || !online || loading} onClick={() => void paymentAction(order, "start")}>Show UPI QR</button><button className={`${buttonClass} border border-border-muted`} disabled={!!pendingId || !online || loading} onClick={() => void paymentAction(order, "check")}>Check UPI payment</button></div>
                       {order.payment_pending && <p className="text-sm">UPI attempt open. Check payment before collecting cash or confirming delivery.</p>}
+                      {cardAlert?.orderId === order.id && <p role="alert" className="rounded-md bg-surface-raised p-2.5 text-xs font-bold text-text-primary">{cardAlert.text}</p>}
                       {paymentQr?.orderId === order.id && <div className="grid justify-items-center gap-2 rounded-md bg-white p-4 text-center"><p className="text-sm font-bold">Customer: scan this Cashfree QR to pay {money(order.cod_due)}</p>{paymentQr.mode === "sandbox" && <p className="text-xs font-bold text-status-warning">TEST PAYMENT · No real money</p>}<img src={paymentQr.dataUrl} alt={`Cashfree UPI QR for order ${order.order_no}`} width="240" height="240" className="h-60 w-60" /><p className="text-xs text-text-muted">Delivery completes after Cashfree confirms payment. If not updated, tap Check UPI payment.</p></div>}
+                      {paymentSession?.orderId === order.id && <div className="space-y-2 rounded-md bg-brand-primarySoft p-3"><p className="text-xs font-bold">Cashfree UPI checkout is ready for {money(order.cod_due)}.</p>{paymentSession.mode === "sandbox" && <p className="text-xs font-bold text-status-warning">TEST PAYMENT · No real money</p>}<button type="button" disabled={!!pendingId || !online} onClick={async () => { setPendingId(order.id); try { await openCashfreeSession({ paymentSessionId: paymentSession.paymentSessionId, mode: paymentSession.mode }); } catch (err) { const msg = err instanceof Error ? err.message : "UPI checkout unavailable."; setActionMessage(msg); setCardAlert({ orderId: order.id, text: msg }); } finally { setPendingId(null); } }} className={`${buttonClass} w-full bg-brand-primary text-text-onPrimary`}>Open Cashfree UPI Checkout</button></div>}
                     </div>}
                     {confirmId === order.id ? <div className="rounded-md border border-brand-secondary/30 bg-brand-secondarySoft p-4"><p className="text-sm font-bold">{order.cod_due > 0 ? "Have you collected the full amount in CASH and handed over the order?" : "Have you handed this order to the customer?"}</p><p className="mt-1 text-xs text-text-muted">Cash collection is your declaration. For UPI, check verified payment first; do not confirm cash.</p><div className="mt-3 flex gap-2"><button onClick={() => void complete(order)} disabled={!!pendingId || !online || loading || !!order.payment_pending} className={`${buttonClass} flex-1 bg-brand-secondary text-white`}>{pendingId === order.id ? "Saving…" : "Confirm delivered"}</button><button onClick={() => setConfirmId(null)} disabled={!!pendingId} className={`${buttonClass} border border-border-muted bg-white`}>Go back</button></div></div> : <button onClick={() => setConfirmId(order.id)} disabled={!!pendingId || !online || loading || !!order.payment_pending} className={`${buttonClass} flex w-full items-center justify-center gap-2 bg-brand-secondary text-white`}><PackageCheck size={19} aria-hidden="true" />{order.cod_due > 0 ? "Confirm cash & delivery" : "Mark delivered"}</button>}
                   </div>

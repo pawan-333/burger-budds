@@ -70,3 +70,30 @@ test('paid COD does not open a second payment session', async () => {
   assert.equal((await api.POST(request(), params)).body.paid, true);
   assert.ok(!calls.includes('session'));
 });
+test('payment route propagates safe Cashfree error status instead of generic 503 and passes fallback checkout', async () => {
+  class FakePaymentError extends Error { constructor(status, message) { super(message); this.status = status; } }
+  const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: { id: ID, status: 'out_for_delivery', payment_method: 'cod', payment_status: 'pending' } }) };
+  const db = { from: () => query, rpc: async () => ({ error: null }) };
+  const helpers = {
+    getRiderAccount: async () => ({ db, account: { rider_id: 'rider-a', outlet_id: 'outlet-a' } }),
+    isRiderUuid: id => id === ID, riderJson: (body, status = 200) => ({ body, status }),
+    riderError: () => ({ status: 503, body: { error: 'generic' } }), riderRpcError: () => ({ status: 409 }),
+  };
+  const expiredApi = load('src/app/api/rider/orders/[id]/payment/route.ts', {
+    '@/lib/supabase/server': { getVerifiedUser: async () => ({ id: 'verified-user' }) }, '@/lib/rider-access': helpers,
+    '@/lib/cashfree': { cashfreeEnabled: () => true, cashfreeConfig: () => ({ mode: 'sandbox' }) },
+    '@/lib/cashfree-orders': { CashfreePaymentError: FakePaymentError, createCashfreeDeliveryQr: async () => { throw new FakePaymentError(409, 'Payment session expired.'); }, reconcileCashfreeOrder: async () => ({ paid: false }) },
+  });
+  const expiredRes = await expiredApi.POST(request(), params);
+  assert.equal(expiredRes.status, 409);
+  assert.match(expiredRes.body.error, /expired/);
+
+  const fallbackApi = load('src/app/api/rider/orders/[id]/payment/route.ts', {
+    '@/lib/supabase/server': { getVerifiedUser: async () => ({ id: 'verified-user' }) }, '@/lib/rider-access': helpers,
+    '@/lib/cashfree': { cashfreeEnabled: () => true, cashfreeConfig: () => ({ mode: 'sandbox' }) },
+    '@/lib/cashfree-orders': { CashfreePaymentError: FakePaymentError, createCashfreeDeliveryQr: async () => ({ paymentSessionId: 'sess-fb', mode: 'sandbox', fallbackCheckout: true }), reconcileCashfreeOrder: async () => ({ paid: false }) },
+  });
+  const fallbackRes = await fallbackApi.POST(request(), params);
+  assert.equal(fallbackRes.status, 200);
+  assert.equal(fallbackRes.body.paymentSessionId, 'sess-fb');
+});

@@ -54,21 +54,31 @@ export interface CashfreePayment {
   payment_currency: string;
 }
 
-export async function cashfreeRequest<T>(endpoint: string, options?: { body: unknown; key: string }): Promise<T | null> {
+export class CashfreeApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message = "Cashfree is temporarily unavailable. Please retry."
+  ) {
+    super(message);
+    this.name = "CashfreeApiError";
+  }
+}
+
+export async function cashfreeRequest<T>(endpoint: string, options?: { body: unknown; key?: string }): Promise<T | null> {
   const config = cashfreeConfig(false);
   const response = await fetch(`${config.apiBase}${endpoint}`, {
     method: options ? "POST" : "GET",
     headers: {
       "Content-Type": "application/json", "x-api-version": "2025-01-01",
       "x-client-id": config.clientId, "x-client-secret": config.secret,
-      ...(options ? { "x-idempotency-key": options.key } : {}),
+      ...(options?.key ? { "x-idempotency-key": options.key } : {}),
     },
     ...(options ? { body: JSON.stringify(options.body) } : {}),
     cache: "no-store", signal: AbortSignal.timeout(15000),
   });
   if (response.status === 404 && !options) return null;
   // Provider error bodies may contain personal data; do not log or forward them.
-  if (!response.ok) throw new Error("Cashfree is temporarily unavailable. Please retry.");
+  if (!response.ok) throw new CashfreeApiError(response.status);
   return response.json();
 }
 

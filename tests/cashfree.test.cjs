@@ -173,3 +173,36 @@ test('session/status routes do not expose or reconcile an unowned order', async 
     assert.equal((await load(file, modules).POST({ json: async () => ({ orderId: ID }) })).status, 404);
   }
 });
+test('delivery QR normalizes raw base64 QR payloads and uses a fresh session idempotency key', async () => {
+  const requests = [];
+  const row = { order_id: ID, provider_order_id: providerId, environment: 'sandbox', amount: 287, state: 'pending', expires_at: '2099-01-01T00:00:00.123456+00:00' };
+  const db = { from: () => ({ select: function () { return this; }, eq: function () { return this; }, single: async () => ({ data: row }) }) };
+  const instance = load('src/lib/cashfree-orders.ts', {
+    '@/lib/server-db': { getSupabaseAdminClient: () => db }, '@/lib/supabase/server': { getVerifiedUser: async () => null }, '@/lib/guest-session': { getGuestOrderHash: async () => null },
+    '@/lib/cashfree': { ...core, cashfreeRequest: async (endpoint, options) => {
+      requests.push({ endpoint, options });
+      if (!options) return { order_id: providerId, order_status: 'ACTIVE', order_currency: 'INR', order_amount: 287, payment_session_id: 'sess-123' };
+      return { channel: 'qrcode', action: 'custom', data: { payload: 'iVBORw0KGgo=' } };
+    } },
+  });
+  const out = await instance.createCashfreeDeliveryQr({ id: ID, status: 'out_for_delivery', payment_status: 'pending', customer_phone: '9000000000' });
+  assert.equal(out.qrCode, 'data:image/png;base64,iVBORw0KGgo=');
+  const qrCall = requests.find(r => r.endpoint === '/orders/sessions');
+  assert.ok(qrCall && qrCall.options.key && qrCall.options.key !== ID);
+  assert.equal(qrCall.options.body.transaction_expiry_time, '2099-01-01T00:00:00.123Z');
+});
+test('delivery QR falls back to hosted Cashfree checkout session when Order Pay S2S rejects', async () => {
+  const row = { order_id: ID, provider_order_id: providerId, environment: 'sandbox', amount: 287, state: 'pending', expires_at: '2099-01-01T00:00:00Z' };
+  const db = { from: () => ({ select: function () { return this; }, eq: function () { return this; }, single: async () => ({ data: row }) }) };
+  const instance = load('src/lib/cashfree-orders.ts', {
+    '@/lib/server-db': { getSupabaseAdminClient: () => db }, '@/lib/supabase/server': { getVerifiedUser: async () => null }, '@/lib/guest-session': { getGuestOrderHash: async () => null },
+    '@/lib/cashfree': { ...core, cashfreeRequest: async (endpoint, options) => {
+      if (!options) return { order_id: providerId, order_status: 'ACTIVE', order_currency: 'INR', order_amount: 287, payment_session_id: 'sess-fallback' };
+      throw new core.CashfreeApiError(403);
+    } },
+  });
+  const out = await instance.createCashfreeDeliveryQr({ id: ID, status: 'out_for_delivery', payment_status: 'pending', customer_phone: '9000000000' });
+  assert.equal(out.paymentSessionId, 'sess-fallback');
+  assert.equal(out.mode, 'sandbox');
+  assert.equal(out.fallbackCheckout, true);
+});

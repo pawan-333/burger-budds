@@ -1,7 +1,7 @@
 import { getVerifiedUser } from "@/lib/supabase/server";
 import { getRiderAccount, isRiderUuid, riderError, riderJson, riderRpcError } from "@/lib/rider-access";
-import { cashfreeConfig, cashfreeEnabled } from "@/lib/cashfree";
-import { createCashfreeDeliveryQr, reconcileCashfreeOrder } from "@/lib/cashfree-orders";
+import { CashfreeApiError, cashfreeConfig, cashfreeEnabled } from "@/lib/cashfree";
+import { CashfreePaymentError, createCashfreeDeliveryQr, reconcileCashfreeOrder } from "@/lib/cashfree-orders";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -24,5 +24,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { error: startError } = await db.rpc("start_rider_payment", { target_order_id: id, acting_user: user.id, selected_environment: cashfreeConfig().mode });
     if (startError) return riderRpcError(startError);
     return riderJson(await createCashfreeDeliveryQr(order));
-  } catch (error) { return riderError(error); }
+  } catch (error) {
+    if (typeof CashfreePaymentError === "function" && error instanceof CashfreePaymentError) {
+      return riderJson({ error: error.message }, error.status);
+    }
+    if (typeof CashfreeApiError === "function" && error instanceof CashfreeApiError) {
+      return riderJson({ error: error.message }, error.status >= 500 ? 502 : 409);
+    }
+    return riderError(error);
+  }
 }
