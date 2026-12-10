@@ -1,8 +1,78 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorize } from '@/lib/access';
+import {
+  ALLOWED_DIETS,
+  isMissingCatalogError,
+  type MenuDiet,
+  sanitizeImageUrl,
+  validateAddonGroupsPayload,
+  validateNewItemPayload,
+  type ValidatedAddonGroupInput,
+} from '@/lib/menu-admin';
 import { validateTimingsPatch } from '@/lib/outlet-hours';
 import { getMenuBundle } from '@/lib/server-db';
 export const dynamic='force-dynamic';
+
+async function syncCentralMenuItem(
+  client: NonNullable<Awaited<ReturnType<typeof authorize>>>['client'],
+  outletId: string,
+  legacyItemId: string,
+  centralPatch: Record<string, unknown>
+) {
+  if (!Object.keys(centralPatch).length) return;
+  const { data: link, error: linkErr } = await client
+    .from('outlet_menu_items')
+    .select('item_id')
+    .eq('outlet_id', outletId)
+    .eq('legacy_item_id', legacyItemId)
+    .maybeSingle();
+  if (linkErr) {
+    if (isMissingCatalogError(linkErr)) return;
+    throw linkErr;
+  }
+  if (!link?.item_id) return;
+  const { error: centralErr } = await client.from('menu_items').update(centralPatch).eq('id', link.item_id);
+  if (centralErr && !isMissingCatalogError(centralErr)) throw centralErr;
+}
+
+async function insertAddonGroups(
+  client: NonNullable<Awaited<ReturnType<typeof authorize>>>['client'],
+  itemId: string,
+  groups: ValidatedAddonGroupInput[]
+) {
+  const inserted: Array<{
+    id: string;
+    item_id: string;
+    name: string;
+    min_select: number;
+    max_select: number;
+    addons: Array<{ id: string; group_id: string; name: string; price: number; diet: MenuDiet }>;
+  }> = [];
+  for (const group of groups) {
+    const { data: groupRow, error: groupErr } = await client
+      .from('addon_groups')
+      .insert({ item_id: itemId, name: group.name, min_select: group.min_select, max_select: group.max_select })
+      .select()
+      .single();
+    if (groupErr || !groupRow) {
+      if (inserted.length) {
+        await client.from('addon_groups').delete().in('id', inserted.map((g) => g.id));
+      }
+      throw groupErr || new Error('Failed to save add-on group.');
+    }
+    const { data: addonRows, error: addonErr } = await client
+      .from('addons')
+      .insert(group.addons.map((a) => ({ group_id: groupRow.id, name: a.name, price: a.price, diet: a.diet })))
+      .select();
+    if (addonErr || !addonRows) {
+      await client.from('addon_groups').delete().in('id', [...inserted.map((g) => g.id), groupRow.id]);
+      throw addonErr || new Error('Failed to save add-on options.');
+    }
+    inserted.push({ ...groupRow, addons: addonRows });
+  }
+  return inserted;
+}
+
 export async function GET(req:NextRequest) {
  try{return NextResponse.json(await getMenuBundle(req.nextUrl.searchParams.get('outlet') || undefined),{headers:{'Cache-Control':'no-store'}});}
  catch{return NextResponse.json({error:'Menu unavailable. Choose another outlet.'},{status:404});}
@@ -41,20 +111,88 @@ export async function PATCH(req:NextRequest) {
  const {data,error}=await client.from('outlets').update(patch).eq('id',outlet.id).select().single();if(error)throw error;
  return NextResponse.json({ok:true,outlet:data},{headers:{'Cache-Control':'no-store'}});
  }
+ if(body.action==='create_item') {
+ const valid=validateNewItemPayload(body);
+ if('error' in valid)return NextResponse.json({error:valid.error},{status:400});
+ const validAddons=body.addonGroups!==undefined?validateAddonGroupsPayload(body.addonGroups):[];
+ if(!Array.isArray(validAddons))return NextResponse.json({error:validAddons.error},{status:400});
+ const {data:category,error:catErr}=await client.from('categories').select('id,name').eq('id',valid.categoryId).eq('outlet_id',outlet.id).maybeSingle();
+ if(catErr||!category)return NextResponse.json({error:'Selected category not found in this outlet.'},{status:400});
+ const {data:created,error:insertErr}=await client.from('items').insert({
+ outlet_id:outlet.id,category_id:category.id,name:valid.name,description:valid.description,
+ price:valid.price,diet:valid.diet,image_url:valid.imageUrl,is_available:true,sort_order:100,
+ }).select('*, variants:item_variants(*), addon_groups(*, addons(*))').single();
+ if(insertErr||!created)throw insertErr || new Error('Could not create item.');
+ const addonGroups=validAddons.length?await insertAddonGroups(client,created.id,validAddons):[];
+ const {error:centralErr}=await client.from('menu_items').insert({
+ id:created.id,name:valid.name,description:valid.description,price:valid.price,diet:valid.diet,
+ image_url:valid.imageUrl,category_name:category.name,variants:[],addon_groups:addonGroups,
+ });
+ if(centralErr && !isMissingCatalogError(centralErr))throw centralErr;
+ if(!centralErr){
+ const {error:linkErr}=await client.from('outlet_menu_items').insert({
+ outlet_id:outlet.id,item_id:created.id,legacy_item_id:created.id,available:true,sort_order:100,
+ });
+ if(linkErr && !isMissingCatalogError(linkErr))throw linkErr;
+ }
+ return NextResponse.json({ok:true,item:{...created,addon_groups:addonGroups}},{headers:{'Cache-Control':'no-store'}});
+ }
+ if(body.action==='save_addons') {
+ if(typeof body.itemId!=='string'||!body.itemId)return NextResponse.json({error:'Invalid item.'},{status:400});
+ const validAddons=validateAddonGroupsPayload(body.addonGroups);
+ if(!Array.isArray(validAddons))return NextResponse.json({error:validAddons.error},{status:400});
+ const {data:target,error:lookup}=await client.from('items').select('id').eq('id',body.itemId).eq('outlet_id',outlet.id).maybeSingle();
+ if(lookup||!target)return NextResponse.json({error:'Item not found in this outlet.'},{status:404});
+ const {data:existingGroups,error:existingErr}=await client.from('addon_groups').select('id').eq('item_id',target.id);
+ if(existingErr)throw existingErr;
+ const oldIds=(existingGroups||[]).map((g:{id:string})=>g.id);
+ const inserted=validAddons.length?await insertAddonGroups(client,target.id,validAddons):[];
+ if(oldIds.length){
+ const {error:delErr}=await client.from('addon_groups').delete().in('id',oldIds).eq('item_id',target.id);
+ if(delErr)throw delErr;
+ }
+ await syncCentralMenuItem(client,outlet.id,target.id,{addon_groups:inserted});
+ return NextResponse.json({ok:true,addonGroups:inserted},{headers:{'Cache-Control':'no-store'}});
+ }
  if(body.action==='update_item'||body.action==='toggle_category_stock') {
  const {data:targets,error:lookup}=await (body.action==='update_item'?client.from('items').select('id').eq('id',body.itemId):client.from('items').select('id').eq('category_id',body.categoryId)).eq('outlet_id',outlet.id);
  if(lookup||!targets?.length)throw Error('Item not in outlet');
- const patch:Record<string,unknown>={};if(typeof body.is_available==='boolean')patch.available=body.is_available;
+ const outletMenuPatch:Record<string,unknown>={};
+ const legacy:Record<string,unknown>={};
+ const central:Record<string,unknown>={};
+ if(typeof body.is_available==='boolean'){outletMenuPatch.available=body.is_available;legacy.is_available=body.is_available;}
  if(body.price!==undefined) {
  if(!access.brand&&!outlet.allow_price_override)return NextResponse.json({error:'Brand permission required for price changes.'},{status:403});
- if(!Number.isFinite(body.price)||body.price<0||body.price>100000)throw Error('Invalid price');patch.price_override=body.price;
+ if(!Number.isFinite(body.price)||body.price<0||body.price>100000)throw Error('Invalid price');
+ outletMenuPatch.price_override=body.price;legacy.price=body.price;
  }
- if(!Object.keys(patch).length)throw Error('Invalid item update');
- const {error}=await client.from('outlet_menu_items').update(patch).eq('outlet_id',outlet.id).in('legacy_item_id',targets.map(i=>i.id));if(error)throw error;
- // Compatibility projection for historical menu subscribers.
- const legacy:Record<string,unknown>={};if(patch.available!==undefined)legacy.is_available=patch.available;if(patch.price_override!==undefined)legacy.price=patch.price_override;
+ if(body.image_url!==undefined){
+ const safeUrl=sanitizeImageUrl(body.image_url);
+ if(!safeUrl)return NextResponse.json({error:'Invalid image URL.'},{status:400});
+ legacy.image_url=safeUrl;central.image_url=safeUrl;
+ }
+ if(typeof body.name==='string'){
+ const name=body.name.trim();if(name.length<2||name.length>100)return NextResponse.json({error:'Item name must be 2 to 100 characters.'},{status:400});
+ legacy.name=name;central.name=name;
+ }
+ if(typeof body.description==='string'){
+ const desc=body.description.trim();if(desc.length>400)return NextResponse.json({error:'Description must be 400 characters or fewer.'},{status:400});
+ legacy.description=desc;central.description=desc;
+ }
+ if(body.diet!==undefined){
+ if(!ALLOWED_DIETS.includes(body.diet as MenuDiet))return NextResponse.json({error:'Invalid diet type.'},{status:400});
+ legacy.diet=body.diet;central.diet=body.diet;
+ }
+ if(!Object.keys(legacy).length)throw Error('Invalid item update');
  const {error:projection}=await client.from('items').update(legacy).eq('outlet_id',outlet.id).in('id',targets.map(i=>i.id));if(projection)throw projection;
- return NextResponse.json({ok:true});
+ if(Object.keys(outletMenuPatch).length){
+ const {error}=await client.from('outlet_menu_items').update(outletMenuPatch).eq('outlet_id',outlet.id).in('legacy_item_id',targets.map(i=>i.id));
+ if(error && !isMissingCatalogError(error))throw error;
+ }
+ if(Object.keys(central).length&&body.action==='update_item'){
+ await syncCentralMenuItem(client,outlet.id,targets[0].id,central);
+ }
+ return NextResponse.json({ok:true},{headers:{'Cache-Control':'no-store'}});
  }
  return NextResponse.json({error:'Unknown action'},{status:400});
  } catch{return NextResponse.json({error:'Unable to update. Check outlet and migration setup.'},{status:400});}

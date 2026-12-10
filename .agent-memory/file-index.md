@@ -60,3 +60,7 @@ supabase/migrations/018-023 · Cashfree methods/sandbox/prod, rider dashboard, c
 rider-app/app/src/main/java/com/burgerbudds/rider/MainActivity.kt · Android WebView host for /rider with persistent cookies and offline panel · verified@2026-12-10
 rider-app/app/src/main/java/com/burgerbudds/rider/UrlPolicy.kt · HTTPS origin lock and external tel/Maps/UPI intent router · verified@2026-12-10
 rider-app/app/src/test/java/com/burgerbudds/rider/UrlPolicyTest.kt · 3 JVM unit tests for WebView origin lock and intent routing · verified@2026-12-10
+src/lib/menu-admin.ts · Menu image magic-bytes/URL checks, new-item & addon-group validators, catalog compat · verified@2026-12-11
+src/lib/menu-image-upload.ts · Client canvas resize/compression + multipart upload helper to /api/menu/image · verified@2026-12-11
+src/app/api/menu/image/route.ts · Staff-authorized image upload to Supabase Storage menu-images bucket · verified@2026-12-11
+src/components/merchant/AddonGroupsEditor.tsx · Reusable merchant custom add-on groups and options editor UI · verified@2026-12-11

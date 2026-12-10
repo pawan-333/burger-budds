@@ -124,9 +124,18 @@ export function ItemDetailModal({ item, onClose }: ItemDetailModalProps) {
       <div className="relative h-60 sm:h-64 w-full bg-surface-raised">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={item.image_url}
+          key={item.image_url || "fallback"}
+          src={item.image_url || "/logo.png"}
           alt={item.name}
-          className="w-full h-full object-cover"
+          onError={(e) => {
+            const img = e.currentTarget;
+            if (!img.dataset.fallbackApplied) {
+              img.dataset.fallbackApplied = "1";
+              img.src = "/logo.png";
+              img.className = "w-full h-full object-contain p-8 bg-surface-raised";
+            }
+          }}
+          className={`w-full h-full ${item.image_url ? "object-cover object-center" : "object-contain p-8"}`}
         />
         <div className="absolute top-3 right-3 flex items-center gap-2">
           <button

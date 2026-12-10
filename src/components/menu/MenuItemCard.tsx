@@ -112,10 +112,19 @@ export function MenuItemCard({ item, onSelectItem }: MenuItemCardProps) {
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={item.image_url}
+            key={item.image_url || "fallback"}
+            src={item.image_url || "/logo.png"}
             alt={item.name}
             loading="lazy"
-            className={`w-full h-full object-cover transition duration-normal group-hover:scale-105 ${
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (!img.dataset.fallbackApplied) {
+                img.dataset.fallbackApplied = "1";
+                img.src = "/logo.png";
+                img.className = "w-full h-full object-contain p-3 bg-surface-raised";
+              }
+            }}
+            className={`w-full h-full ${item.image_url ? "object-cover object-center" : "object-contain p-3"} transition duration-normal group-hover:scale-105 ${
               !item.is_available ? "grayscale" : ""
             }`}
           />

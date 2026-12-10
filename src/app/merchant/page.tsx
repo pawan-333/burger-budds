@@ -11,8 +11,11 @@ import {
   Download,
   ExternalLink,
   BarChart3,
+  ImagePlus,
+  Layers,
   PackageCheck,
   Phone,
+  Plus,
   Power,
   Printer,
   RefreshCw,
@@ -45,6 +48,13 @@ import { parseRiderDetails } from "@/lib/order-rider";
 import { collectionLabel } from "@/lib/payment-collection";
 import { getAutoDiscountRule } from "@/lib/pricing";
 import { RegisteredRiderPicker } from "@/components/merchant/RegisteredRiderPicker";
+import { AddonGroupsEditor } from "@/components/merchant/AddonGroupsEditor";
+import {
+  isStandardSyntheticAddonGroup,
+  type MenuDiet,
+  type ValidatedAddonGroupInput,
+} from "@/lib/menu-admin";
+import { uploadMenuItemImage } from "@/lib/menu-image-upload";
 import {
   findNewlyArrivedOrders,
   getOrderNotificationPermission,
@@ -111,6 +121,35 @@ export default function MerchantAppPage() {
   const [controlMessage, setControlMessage] = useState("");
   const [openTimeInput, setOpenTimeInput] = useState("11:00");
   const [closeTimeInput, setCloseTimeInput] = useState("21:30");
+  const [menuError, setMenuError] = useState<string | null>(null);
+  const [menuMessage, setMenuMessage] = useState("");
+  const [uploadingImageItemId, setUploadingImageItemId] = useState<string | null>(null);
+  const [showAddItemForm, setShowAddItemForm] = useState(false);
+  const [creatingItem, setCreatingItem] = useState(false);
+  const [newItemName, setNewItemName] = useState("");
+  const [newItemCategoryId, setNewItemCategoryId] = useState("");
+  const [newItemPrice, setNewItemPrice] = useState("");
+  const [newItemDiet, setNewItemDiet] = useState<MenuDiet>("veg");
+  const [newItemDesc, setNewItemDesc] = useState("");
+  const [newItemImageFile, setNewItemImageFile] = useState<File | null>(null);
+  const [newItemImagePreview, setNewItemImagePreview] = useState<string | null>(null);
+  const [newItemImageUrl, setNewItemImageUrl] = useState("");
+  const [newItemAddons, setNewItemAddons] = useState<ValidatedAddonGroupInput[]>([]);
+  const [editingAddonsItemId, setEditingAddonsItemId] = useState<string | null>(null);
+  const [addonDrafts, setAddonDrafts] = useState<ValidatedAddonGroupInput[]>([]);
+  const [savingAddons, setSavingAddons] = useState(false);
+
+  useEffect(() => {
+    if (!newItemCategoryId && categories.length > 0) {
+      setNewItemCategoryId(categories[0].id);
+    }
+  }, [categories, newItemCategoryId]);
+
+  useEffect(() => {
+    return () => {
+      if (newItemImagePreview) URL.revokeObjectURL(newItemImagePreview);
+    };
+  }, [newItemImagePreview]);
 
   useEffect(() => {
     const openNormalized = normalizeTimeString(outlet.timings?.open || "", false);
@@ -493,6 +532,7 @@ export default function MerchantAppPage() {
       headers,
       body: JSON.stringify({
         action: "update_item",
+        outletSlug: merchantSlug,
         itemId,
         is_available: isAvailable,
       }),
@@ -516,6 +556,7 @@ export default function MerchantAppPage() {
       headers,
       body: JSON.stringify({
         action: "update_item",
+        outletSlug: merchantSlug,
         itemId,
         price: newPrice,
       }),
@@ -545,6 +586,7 @@ export default function MerchantAppPage() {
       headers,
       body: JSON.stringify({
         action: "toggle_category_stock",
+        outletSlug: merchantSlug,
         categoryId,
         is_available: isAvailable,
       }),
@@ -602,6 +644,153 @@ export default function MerchantAppPage() {
   };
 
   // Simulate an incoming live order for instant testing of alarm & realtime flow
+  const getMenuBearerHeaders = async (): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (typeof getSupabaseBrowserClient === "function") {
+      const session = await getSupabaseBrowserClient()?.auth.getSession();
+      const token = session?.data.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
+  };
+
+  const handleUploadItemImage = async (itemId: string, file: File) => {
+    setMenuError(null);
+    setMenuMessage("");
+    setUploadingImageItemId(itemId);
+    try {
+      const session = await getSupabaseBrowserClient()?.auth.getSession();
+      const token = session?.data.session?.access_token;
+      const imageUrl = await uploadMenuItemImage(file, merchantSlug, token);
+      const headers = await getMenuBearerHeaders();
+      const res = await fetch("/api/menu", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          action: "update_item",
+          outletSlug: merchantSlug,
+          itemId,
+          image_url: imageUrl,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save item image.");
+      setItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, image_url: imageUrl } : it)));
+      setMenuMessage("Item image uploaded and updated on customer menu.");
+      notifyRealtimeUpdate("menu_updated", { itemId, imageUrl });
+    } catch (err) {
+      setMenuError(err instanceof Error ? err.message : "Image upload failed. Please retry.");
+    } finally {
+      setUploadingImageItemId(null);
+    }
+  };
+
+  const handleCreateMenuItem = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (creatingItem) return;
+    setMenuError(null);
+    setMenuMessage("");
+    setCreatingItem(true);
+    try {
+      const session = await getSupabaseBrowserClient()?.auth.getSession();
+      const token = session?.data.session?.access_token;
+      let resolvedImageUrl = newItemImageUrl.trim();
+      if (newItemImageFile) {
+        resolvedImageUrl = await uploadMenuItemImage(newItemImageFile, merchantSlug, token);
+      }
+      const headers = await getMenuBearerHeaders();
+      const res = await fetch("/api/menu", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          action: "create_item",
+          outletSlug: merchantSlug,
+          categoryId: newItemCategoryId || categories[0]?.id,
+          name: newItemName,
+          description: newItemDesc,
+          price: Number(newItemPrice),
+          diet: newItemDiet,
+          image_url: resolvedImageUrl || undefined,
+          addonGroups: newItemAddons,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not create item.");
+      if (data.item) {
+        setItems((prev) => [...prev, data.item]);
+      }
+      await fetchMerchantData();
+      notifyRealtimeUpdate("menu_updated", { createdItemId: data.item?.id });
+      setMenuMessage(`"${newItemName.trim()}" added to menu!`);
+      setNewItemName("");
+      setNewItemPrice("");
+      setNewItemDesc("");
+      setNewItemImageFile(null);
+      if (newItemImagePreview) URL.revokeObjectURL(newItemImagePreview);
+      setNewItemImagePreview(null);
+      setNewItemImageUrl("");
+      setNewItemAddons([]);
+      setShowAddItemForm(false);
+    } catch (err) {
+      setMenuError(err instanceof Error ? err.message : "Could not add item.");
+    } finally {
+      setCreatingItem(false);
+    }
+  };
+
+  const openAddonsEditor = (item: MenuItem) => {
+    setMenuError(null);
+    setMenuMessage("");
+    if (editingAddonsItemId === item.id) {
+      setEditingAddonsItemId(null);
+      return;
+    }
+    const customGroups = (item.addon_groups || [])
+      .filter((g) => !isStandardSyntheticAddonGroup(g))
+      .map((g) => ({
+        name: g.name,
+        min_select: g.min_select,
+        max_select: g.max_select,
+        addons: (g.addons || []).map((a) => ({
+          name: a.name,
+          price: Number(a.price) || 0,
+          diet: a.diet,
+        })),
+      }));
+    setAddonDrafts(customGroups);
+    setEditingAddonsItemId(item.id);
+  };
+
+  const handleSaveItemAddons = async (itemId: string) => {
+    if (savingAddons) return;
+    setMenuError(null);
+    setMenuMessage("");
+    setSavingAddons(true);
+    try {
+      const headers = await getMenuBearerHeaders();
+      const res = await fetch("/api/menu", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          action: "save_addons",
+          outletSlug: merchantSlug,
+          itemId,
+          addonGroups: addonDrafts,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save add-ons.");
+      await fetchMerchantData();
+      notifyRealtimeUpdate("menu_updated", { itemId, addonsUpdated: true });
+      setMenuMessage("Add-ons saved and synced to customer menu.");
+      setEditingAddonsItemId(null);
+    } catch (err) {
+      setMenuError(err instanceof Error ? err.message : "Could not save add-ons.");
+    } finally {
+      setSavingAddons(false);
+    }
+  };
+
   const handleSimulateNewOrder = async () => {
     if (!audioUnlocked) unlockAudio();
     const res = await fetch("/api/orders", {
@@ -1368,7 +1557,7 @@ export default function MerchantAppPage() {
           </div>
         )}
 
-        {/* SCREEN 2: MENU MANAGER (INSTANT STOCK TOGGLE & PRICE EDIT) */}
+        {/* SCREEN 2: MENU MANAGER (INSTANT STOCK TOGGLE, ADD ITEM, IMAGE UPLOAD & ADD-ONS) */}
         {activeScreen === "menu" && (
           <div className="space-y-6">
             <div className="p-4 rounded-md bg-surface-base border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1377,15 +1566,221 @@ export default function MerchantAppPage() {
                   Menu & Instant Stock Manager
                 </h1>
                 <p className="text-xs text-text-secondary">
-                  Toggling an item Out of Stock updates the customer ordering
-                  page within 2 seconds.
+                  Add items, upload crisp photos, edit add-ons, or toggle stock — customer menu syncs automatically.
                 </p>
               </div>
-              <span className="px-3 py-1 rounded-pill bg-brand-primarySoft text-text-primary text-xs font-extrabold">
-                {items.filter((i) => i.is_available).length} / {items.length}{" "}
-                Items In Stock
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 rounded-pill bg-brand-primarySoft text-text-primary text-xs font-extrabold">
+                  {items.filter((i) => i.is_available).length} / {items.length}{" "}
+                  Items In Stock
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuError(null);
+                    setShowAddItemForm((v) => !v);
+                  }}
+                  className="min-h-[40px] px-4 rounded-xs bg-brand-primary hover:bg-brand-primaryHover text-text-onPrimary text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{showAddItemForm ? "Close Add Item" : "Add New Item"}</span>
+                </button>
+              </div>
             </div>
+
+            {menuError && (
+              <p role="alert" className="p-3 rounded-xs bg-status-errorSoft text-status-error text-xs font-bold">
+                {menuError}
+              </p>
+            )}
+            {menuMessage && (
+              <p role="status" className="p-3 rounded-xs bg-status-openSoft text-status-open text-xs font-bold">
+                {menuMessage}
+              </p>
+            )}
+
+            {showAddItemForm && (
+              <form
+                onSubmit={handleCreateMenuItem}
+                className="p-5 rounded-md bg-surface-base border border-border-subtle shadow-card space-y-4"
+              >
+                <h2 className="text-base font-extrabold">Add New Menu Item</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="new-item-name" className="block text-xs font-bold">
+                      Item Name
+                    </label>
+                    <input
+                      id="new-item-name"
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      disabled={creatingItem}
+                      value={newItemName}
+                      onChange={(e) => setNewItemName(e.target.value)}
+                      placeholder="e.g. Double Cheese Burger"
+                      className="w-full min-h-[42px] px-3 rounded-xs border border-border-muted bg-surface-base text-sm font-semibold"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="new-item-category" className="block text-xs font-bold">
+                      Category
+                    </label>
+                    <select
+                      id="new-item-category"
+                      required
+                      disabled={creatingItem}
+                      value={newItemCategoryId || categories[0]?.id || ""}
+                      onChange={(e) => setNewItemCategoryId(e.target.value)}
+                      className="w-full min-h-[42px] px-3 rounded-xs border border-border-muted bg-surface-base text-sm font-semibold"
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="new-item-price" className="block text-xs font-bold">
+                      Price (₹)
+                    </label>
+                    <input
+                      id="new-item-price"
+                      type="number"
+                      min={1}
+                      max={100000}
+                      step="any"
+                      required
+                      disabled={creatingItem}
+                      value={newItemPrice}
+                      onChange={(e) => setNewItemPrice(e.target.value)}
+                      placeholder="149"
+                      className="w-full min-h-[42px] px-3 rounded-xs border border-border-muted bg-surface-base text-sm font-semibold"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="new-item-diet" className="block text-xs font-bold">
+                      Diet Type
+                    </label>
+                    <select
+                      id="new-item-diet"
+                      disabled={creatingItem}
+                      value={newItemDiet}
+                      onChange={(e) => setNewItemDiet(e.target.value as MenuDiet)}
+                      className="w-full min-h-[42px] px-3 rounded-xs border border-border-muted bg-surface-base text-sm font-semibold"
+                    >
+                      <option value="veg">Veg</option>
+                      <option value="nonveg">Non-Veg</option>
+                      <option value="egg">Egg</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <label htmlFor="new-item-desc" className="block text-xs font-bold">
+                      Description (optional)
+                    </label>
+                    <textarea
+                      id="new-item-desc"
+                      rows={3}
+                      maxLength={400}
+                      disabled={creatingItem}
+                      value={newItemDesc}
+                      onChange={(e) => setNewItemDesc(e.target.value)}
+                      placeholder="Crispy patty, melted cheese, fresh lettuce..."
+                      className="w-full p-3 rounded-xs border border-border-muted bg-surface-base text-sm"
+                    />
+                    <label htmlFor="new-item-url" className="block text-xs font-bold">
+                      Or Image HTTPS URL (optional)
+                    </label>
+                    <input
+                      id="new-item-url"
+                      type="url"
+                      disabled={creatingItem || Boolean(newItemImageFile)}
+                      value={newItemImageUrl}
+                      onChange={(e) => setNewItemImageUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full min-h-[40px] px-3 rounded-xs border border-border-muted bg-surface-base text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold">Upload Item Image (JPG / PNG / WebP)</p>
+                    <label className="min-h-[42px] px-4 rounded-xs border border-dashed border-brand-secondary bg-brand-secondarySoft/40 text-brand-secondary text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer">
+                      <ImagePlus className="w-4 h-4" />
+                      <span>{newItemImageFile ? newItemImageFile.name : "Choose Item Photo"}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={creatingItem}
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          if (newItemImagePreview) URL.revokeObjectURL(newItemImagePreview);
+                          setNewItemImageFile(file);
+                          setNewItemImagePreview(file ? URL.createObjectURL(file) : null);
+                        }}
+                      />
+                    </label>
+                    {(newItemImagePreview || newItemImageUrl) && (
+                      <div className="flex items-end gap-3 pt-1">
+                        <div>
+                          <p className="text-[10px] font-bold text-text-muted mb-1">Menu Card Preview</p>
+                          <div className="w-24 h-24 rounded-sm overflow-hidden border border-border-subtle bg-surface-raised">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={newItemImagePreview || newItemImageUrl}
+                              alt="Card preview"
+                              className="w-full h-full object-cover object-center"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex-1 max-w-[200px]">
+                          <p className="text-[10px] font-bold text-text-muted mb-1">Item Modal Preview</p>
+                          <div className="w-full h-24 rounded-sm overflow-hidden border border-border-subtle bg-surface-raised">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={newItemImagePreview || newItemImageUrl}
+                              alt="Modal preview"
+                              className="w-full h-full object-cover object-center"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-border-subtle">
+                  <AddonGroupsEditor
+                    groups={newItemAddons}
+                    onChange={setNewItemAddons}
+                    disabled={creatingItem}
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="submit"
+                    disabled={creatingItem}
+                    className="min-h-[44px] px-5 rounded-xs bg-brand-secondary text-text-onSecondary text-xs font-extrabold disabled:opacity-50"
+                  >
+                    {creatingItem ? "Saving Item…" : "Save New Item"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={creatingItem}
+                    onClick={() => setShowAddItemForm(false)}
+                    className="min-h-[44px] px-4 rounded-xs border border-border-muted text-xs font-bold"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
 
             {categories.map((cat) => {
               const catItems = items.filter((i) => i.category_id === cat.id);
@@ -1414,62 +1809,143 @@ export default function MerchantAppPage() {
                   </div>
 
                   <div className="divide-y divide-border-subtle">
-                    {catItems.map((item) => (
-                      <div
-                        key={item.id}
-                        className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3">
-                          <DietBadge diet={item.diet} size="sm" />
-                          <div>
-                            <p className="text-sm font-extrabold text-text-primary">
-                              {item.name}
-                            </p>
-                            <p className="text-xs text-text-secondary">
-                              Current Price: ₹{item.price}
-                            </p>
-                          </div>
-                        </div>
+                    {catItems.map((item) => {
+                      const customAddonCount = (item.addon_groups || []).filter(
+                        (g) => !isStandardSyntheticAddonGroup(g)
+                      ).length;
+                      const isUploadingThis = uploadingImageItemId === item.id;
+                      const isEditingAddons = editingAddonsItemId === item.id;
 
-                        <div className="flex items-center gap-3 self-end sm:self-center">
-                          {/* Quick Price Edit */}
-                          <div className="flex items-center border border-border-muted rounded-xs overflow-hidden h-9">
-                            <span className="px-2 bg-surface-raised text-xs font-bold text-text-secondary">
-                              ₹
-                            </span>
-                            <input
-                              type="number"
-                              defaultValue={item.price}
-                              onBlur={(e) =>
-                                handleUpdateItemPrice(
-                                  item.id,
-                                  Number(e.target.value)
-                                )
-                              }
-                              aria-label={`Price for ${item.name}`}
-                              className="w-20 px-2 text-xs font-extrabold text-text-primary focus:outline-none"
-                            />
+                      return (
+                        <div key={item.id} className="p-4 space-y-3">
+                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              <div className="w-14 h-14 rounded-xs overflow-hidden bg-surface-raised border border-border-subtle shrink-0">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={item.image_url || "/logo.png"}
+                                  alt={item.name}
+                                  onError={(e) => {
+                                    const img = e.currentTarget;
+                                    if (!img.dataset.fallbackApplied) {
+                                      img.dataset.fallbackApplied = "1";
+                                      img.src = "/logo.png";
+                                      img.className = "w-full h-full object-contain p-1.5";
+                                    }
+                                  }}
+                                  className="w-full h-full object-cover object-center"
+                                />
+                              </div>
+                              <DietBadge diet={item.diet} size="sm" />
+                              <div>
+                                <p className="text-sm font-extrabold text-text-primary">
+                                  {item.name}
+                                </p>
+                                <p className="text-xs text-text-secondary">
+                                  Current Price: ₹{item.price}
+                                  {customAddonCount > 0 ? ` · ${customAddonCount} custom add-on group${customAddonCount === 1 ? "" : "s"}` : ""}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 self-end lg:self-center">
+                              {/* Quick Price Edit */}
+                              <div className="flex items-center border border-border-muted rounded-xs overflow-hidden h-9">
+                                <span className="px-2 bg-surface-raised text-xs font-bold text-text-secondary">
+                                  ₹
+                                </span>
+                                <input
+                                  type="number"
+                                  defaultValue={item.price}
+                                  onBlur={(e) =>
+                                    handleUpdateItemPrice(
+                                      item.id,
+                                      Number(e.target.value)
+                                    )
+                                  }
+                                  aria-label={`Price for ${item.name}`}
+                                  className="w-20 px-2 text-xs font-extrabold text-text-primary focus:outline-none"
+                                />
+                              </div>
+
+                              {/* Upload / Change Image */}
+                              <label className="min-h-[40px] px-3 rounded-xs border border-border-muted bg-surface-raised hover:bg-brand-primarySoft text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                                <ImagePlus className="w-3.5 h-3.5 text-brand-secondary" />
+                                <span>{isUploadingThis ? "Uploading…" : "Upload Photo"}</span>
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  disabled={isUploadingThis}
+                                  className="sr-only"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = "";
+                                    if (file) void handleUploadItemImage(item.id, file);
+                                  }}
+                                />
+                              </label>
+
+                              {/* Manage Add-ons */}
+                              <button
+                                type="button"
+                                onClick={() => openAddonsEditor(item)}
+                                className="min-h-[40px] px-3 rounded-xs border border-border-muted bg-surface-raised hover:bg-brand-primarySoft text-xs font-bold inline-flex items-center gap-1.5"
+                              >
+                                <Layers className="w-3.5 h-3.5 text-brand-secondary" />
+                                <span>
+                                  {isEditingAddons ? "Close Add-ons" : `Add-ons (${customAddonCount})`}
+                                </span>
+                              </button>
+
+                              {/* Stock Toggle Switch */}
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={item.is_available}
+                                onClick={() =>
+                                  handleToggleItemStock(item.id, !item.is_available)
+                                }
+                                className={`min-h-[40px] px-4 rounded-xs font-extrabold text-xs transition duration-fast ${
+                                  item.is_available
+                                    ? "bg-status-open text-text-onSecondary"
+                                    : "bg-status-error text-text-onSecondary"
+                                }`}
+                              >
+                                {item.is_available ? "IN STOCK" : "OUT OF STOCK"}
+                              </button>
+                            </div>
                           </div>
 
-                          {/* Stock Toggle Switch */}
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={item.is_available}
-                            onClick={() =>
-                              handleToggleItemStock(item.id, !item.is_available)
-                            }
-                            className={`min-h-[40px] px-4 rounded-xs font-extrabold text-xs transition duration-fast ${
-                              item.is_available
-                                ? "bg-status-open text-text-onSecondary"
-                                : "bg-status-error text-text-onSecondary"
-                            }`}
-                          >
-                            {item.is_available ? "IN STOCK" : "OUT OF STOCK"}
-                          </button>
+                          {isEditingAddons && (
+                            <div className="p-4 rounded-xs border border-border-subtle bg-surface-page space-y-3">
+                              <AddonGroupsEditor
+                                groups={addonDrafts}
+                                onChange={setAddonDrafts}
+                                disabled={savingAddons}
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  disabled={savingAddons}
+                                  onClick={() => void handleSaveItemAddons(item.id)}
+                                  className="min-h-[40px] px-4 rounded-xs bg-brand-primary text-text-onPrimary text-xs font-extrabold disabled:opacity-50"
+                                >
+                                  {savingAddons ? "Saving Add-ons…" : "Save Add-ons"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingAddons}
+                                  onClick={() => setEditingAddonsItemId(null)}
+                                  className="min-h-[40px] px-3 rounded-xs border border-border-muted bg-surface-base text-xs font-bold"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               );
