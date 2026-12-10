@@ -47,3 +47,13 @@ src/lib/order-alert.ts · Happy Bell synth chain, wake/vibrate/title alerts, OS 
 src/app/merchant/page.tsx · Happy Bell order alarm + popup notification controls · verified@2026-12-05
 src/lib/print-receipt.ts · 80mm KOT/Bill visibility, short tokens, IST timestamp helpers · verified@2026-12-05
 src/app/globals.css · Tailwind base tokens and 80mm thermal pitch-black auto-cut `@media print` · verified@2026-12-05
+desktop/package.json · Electron 41.7.1 + sequential portable/NSIS Win x64 build config · verified@2026-12-07
+desktop/main.cjs · Sandboxed merchant window, trusted-origin notifications, Update menu · verified@2026-12-07
+desktop/updater.cjs · Pinned GitHub Releases latest.yml parser, redirect guard, SHA-512 verifier · verified@2026-12-07
+desktop/security.test.cjs · 6 unit/security tests for isolation, permissions, and updater · verified@2026-12-07
+src/app/rider/page.tsx · Rider mobile PIN login, active deliveries, cash/Cashfree UPI QR, history · verified@2026-12-10
+src/app/admin/riders/page.tsx · Super-admin rider 6-digit PIN setup and account activation UI · verified@2026-12-10
+src/lib/rider-access.ts · Server-only Bearer/rider account lookup, dashboard/assign/complete helpers · verified@2026-12-10
+src/lib/payment-collection.ts · Collection method display helper (Cash/UPI delivery/online) · verified@2026-12-10
+src/components/merchant/RegisteredRiderPicker.tsx · Merchant handover dropdown loading outlet active riders · verified@2026-12-10
+supabase/migrations/018-023 · Cashfree methods/sandbox/prod, rider dashboard, collection, UPI auto-delivery · verified@2026-12-10

@@ -33,3 +33,4 @@
 - Deployed coin_reservations table is missing (PGRST205, read-only confirmed 2026-10-24). Both quote and order routes skip wallet lookup when coins are off; wallet redemption remains blocked until its schema is deployed.
 
 - transition_order/transition_public_order use rejection_reason as the generic status-event note too; manual rider snapshot uses rider-handover JSON there without modifying reject_reason on handover. Preserve that note when changing RPCs.
+- `C:\Users\intel\Desktop\Burger Budds home delivery` is a Windows Junction to `D:\My project\Burger Budds home delivery`; running `next start` from the junction causes `ENOENT ... routes-manifest.json` path concatenation. Run Next.js from `D:\My project\Burger Budds home delivery` (and check port 3000 — DineTill may already occupy it).
