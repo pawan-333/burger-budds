@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_yellow">#f7ce0c</color>
+    <color name="brand_green">#4c6d3e</color>
+    <color name="brand_green_dark">#3b5630</color>
+    <color name="surface_page">#f4f1e6</color>
+    <color name="text_primary">#212121</color>
+    <color name="text_muted">#6b7280</color>
+</resources>

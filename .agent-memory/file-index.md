@@ -57,3 +57,6 @@ src/lib/rider-access.ts · Server-only Bearer/rider account lookup, dashboard/as
 src/lib/payment-collection.ts · Collection method display helper (Cash/UPI delivery/online) · verified@2026-12-10
 src/components/merchant/RegisteredRiderPicker.tsx · Merchant handover dropdown loading outlet active riders · verified@2026-12-10
 supabase/migrations/018-023 · Cashfree methods/sandbox/prod, rider dashboard, collection, UPI auto-delivery · verified@2026-12-10
+rider-app/app/src/main/java/com/burgerbudds/rider/MainActivity.kt · Android WebView host for /rider with persistent cookies and offline panel · verified@2026-12-10
+rider-app/app/src/main/java/com/burgerbudds/rider/UrlPolicy.kt · HTTPS origin lock and external tel/Maps/UPI intent router · verified@2026-12-10
+rider-app/app/src/test/java/com/burgerbudds/rider/UrlPolicyTest.kt · 3 JVM unit tests for WebView origin lock and intent routing · verified@2026-12-10

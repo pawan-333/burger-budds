@@ -34,3 +34,4 @@
 
 - transition_order/transition_public_order use rejection_reason as the generic status-event note too; manual rider snapshot uses rider-handover JSON there without modifying reject_reason on handover. Preserve that note when changing RPCs.
 - `C:\Users\intel\Desktop\Burger Budds home delivery` is a Windows Junction to `D:\My project\Burger Budds home delivery`; running `next start` from the junction causes `ENOENT ... routes-manifest.json` path concatenation. Run Next.js from `D:\My project\Burger Budds home delivery` (and check port 3000 — DineTill may already occupy it).
+- Local JDK 21 (`D:\My project\Cuetill-main\.cache\jdk21\jdk-21.0.12.1+1`) and Android SDK (`D:\My project\Cuetill-main\.cache\android-sdk`, `android-35`/`36`, `build-tools/35.0.0`) are already cached on disk outside `PATH`; point `rider-app/local.properties` and `JAVA_HOME` there instead of reinstalling.
