@@ -20,12 +20,56 @@ import {
 import { GlobalHeader } from "@/components/layout/GlobalHeader";
 import { GlobalFooter } from "@/components/layout/GlobalFooter";
 import { DietBadge } from "@/components/ui/DietBadge";
-import { OrderRecord, OrderStatus } from "@/types/database";
-import { DEFAULT_OUTLET_SLUG, SEED_OUTLET } from "@/lib/seed-data";
+import { OrderOutletSummary, OrderRecord, OrderStatus } from "@/types/database";
+import { BADAGAON_OUTLET, DEFAULT_OUTLET_SLUG, SEED_OUTLET } from "@/lib/seed-data";
 import { useApp } from "@/context/AppContext";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getOrderRider } from "@/lib/order-rider";
 import { CashfreePayment } from "@/components/payments/CashfreePayment";
+
+const FALLBACK_OUTLETS = [SEED_OUTLET, BADAGAON_OUTLET];
+
+function toOutletSummary(
+  outlet: Pick<OrderOutletSummary, "id" | "slug" | "name" | "area">
+): OrderOutletSummary {
+  return {
+    id: outlet.id,
+    slug: outlet.slug || DEFAULT_OUTLET_SLUG,
+    name: outlet.name,
+    area: outlet.area,
+  };
+}
+
+function resolveOrderOutlet(
+  order: OrderRecord | null,
+  activeOutlet: OrderOutletSummary
+): OrderOutletSummary {
+  if (order?.outlet?.name) return toOutletSummary(order.outlet);
+  if (order) {
+    if (order.outlet_id === activeOutlet.id) {
+      return toOutletSummary(activeOutlet);
+    }
+    const seeded = FALLBACK_OUTLETS.find((item) => item.id === order.outlet_id);
+    if (seeded) return toOutletSummary(seeded);
+    return {
+      id: order.outlet_id,
+      slug: activeOutlet.slug || DEFAULT_OUTLET_SLUG,
+      name: "Burger Budds",
+      area: "",
+    };
+  }
+  return toOutletSummary(activeOutlet);
+}
+
+function mergeOrderWithOutlet(
+  prev: OrderRecord | null,
+  next: OrderRecord
+): OrderRecord {
+  return {
+    ...next,
+    outlet: next.outlet || (prev?.id === next.id ? prev.outlet : null),
+  };
+}
 
 const TIMELINE_STEPS: Array<{
   status: OrderStatus;
@@ -74,13 +118,14 @@ const TIMELINE_STEPS: Array<{
 export default function OrderTrackingPage() {
   const params = useParams<{ orderId: string }>();
   const orderId = params?.orderId || "ord-demo-1001";
-  const { notifyRealtimeUpdate } = useApp();
+  const { activeOutlet, notifyRealtimeUpdate } = useApp();
 
   const [order, setOrder] = useState<OrderRecord | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [cancelling, setCancelling] = useState<boolean>(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const rider = order ? getOrderRider(order) : null;
+  const orderOutlet = resolveOrderOutlet(order, activeOutlet);
 
   const fetchOrder = useCallback(async () => {
     try {
@@ -89,7 +134,9 @@ export default function OrderTrackingPage() {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.order) setOrder(data.order);
+        if (data.order) {
+          setOrder((prev) => mergeOrderWithOutlet(prev, data.order));
+        }
       }
     } catch {
       // Ignore
@@ -153,7 +200,9 @@ export default function OrderTrackingPage() {
       });
       if (res.ok) {
         const data = await res.json();
-        setOrder(data.order);
+        setOrder((prev) =>
+          data.order ? mergeOrderWithOutlet(prev, data.order) : prev
+        );
         notifyRealtimeUpdate("order_updated", data.order);
       } else {
         const data = await res.json();
@@ -178,7 +227,7 @@ export default function OrderTrackingPage() {
         {cancelError && <p role="alert" className="p-3 bg-status-errorSoft text-status-error rounded-xs">{cancelError}</p>}
         <div className="flex items-center justify-between flex-wrap gap-2">
           <Link
-            href={`/order/${DEFAULT_OUTLET_SLUG}`}
+            href={`/order/${orderOutlet.slug}`}
             className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-brand-secondary hover:underline"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -194,7 +243,7 @@ export default function OrderTrackingPage() {
           <div className="p-8 rounded-md bg-surface-base border border-border-subtle text-center space-y-3">
             <p className="text-base font-extrabold">Order Not Found</p>
             <Link
-              href={`/order/${DEFAULT_OUTLET_SLUG}`}
+              href={`/order/${orderOutlet.slug}`}
               className="inline-flex px-4 py-2 rounded-xs bg-brand-primary text-text-onPrimary text-xs font-extrabold"
             >
               Return to Menu
@@ -231,7 +280,7 @@ export default function OrderTrackingPage() {
                       : `Estimated Arrival in ~${order.prep_time_min + 10} Mins`}
                   </h1>
                   <p className="text-xs font-medium text-text-secondary">
-                    {SEED_OUTLET.name} • Placed at{" "}
+                    {orderOutlet.name} • Placed at{" "}
                     {new Date(order.placed_at).toLocaleTimeString([], {
                       hour: "2-digit",
                       minute: "2-digit",

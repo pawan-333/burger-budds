@@ -226,6 +226,8 @@ export interface OrderEventRecord {
   created_at: string;
 }
 
+export type OrderOutletSummary = Pick<Outlet, "id" | "slug" | "name" | "area">;
+
 export interface OrderRecord {
   id: string;
   order_no: string;
@@ -233,6 +235,7 @@ export interface OrderRecord {
   customer_name: string;
   customer_phone: string;
   outlet_id: string;
+  outlet?: OrderOutletSummary | null;
   order_type: OrderType;
   address_snapshot: Address | null;
   status: OrderStatus;

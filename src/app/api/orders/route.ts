@@ -16,6 +16,7 @@ import { computeServerBill, ServerCartItemInput } from "@/lib/pricing";
 import {
   Address,
   OrderItemRecord,
+  OrderOutletSummary,
   OrderRecord,
   OrderType,
   PaymentMethod,
@@ -27,13 +28,30 @@ import { cashfreeConfig, cashfreeEnabled } from "@/lib/cashfree";
 
 export const dynamic = "force-dynamic";
 
+const ORDER_SELECT =
+  "*, items:order_items(*), events:order_events(*), outlet:outlets(id, slug, name, area)";
+
+function toOrderOutletSummary(outlet: {
+  id: string;
+  slug: string;
+  name: string;
+  area?: string;
+}): OrderOutletSummary {
+  return {
+    id: outlet.id,
+    slug: outlet.slug,
+    name: outlet.name,
+    area: outlet.area || "",
+  };
+}
+
 export async function GET(req: NextRequest) {
   const orderId = req.nextUrl.searchParams.get("id");
   const userId = req.nextUrl.searchParams.get("userId");
   const session = await getSupabaseServerClient(req);
   if (session) {
     if (PUBLIC_MERCHANT_ACCESS && req.nextUrl.searchParams.get("merchant") === "1") {
-      const { data, error } = await getSupabaseAdminClient()!.from("orders").select("*, items:order_items(*), events:order_events(*)").order("placed_at", { ascending: false });
+      const { data, error } = await getSupabaseAdminClient()!.from("orders").select(ORDER_SELECT).order("placed_at", { ascending: false });
       if (error) return NextResponse.json({ error: "Unable to load orders." }, { status: 500 });
       return NextResponse.json({ orders: (data || []).filter((order) => order.payment_method !== "cashfree" || order.payment_status === "paid").map(publicOrder) });
     }
@@ -49,13 +67,13 @@ export async function GET(req: NextRequest) {
         session.from("super_admins").select("user_id").eq("user_id", user.id).maybeSingle(),
       ]);
       if (!membership && !admin) return NextResponse.json({ error: "Store staff access required." }, { status: 403 });
-      const { data, error } = await session.from("orders").select("*, items:order_items(*), events:order_events(*)").eq("outlet_id", outlet.id).order("placed_at", { ascending: false });
+      const { data, error } = await session.from("orders").select(ORDER_SELECT).eq("outlet_id", outlet.id).order("placed_at", { ascending: false });
       if (error) return NextResponse.json({ error: "Unable to load orders." }, { status: 500 });
       return NextResponse.json({ orders: (data || []).filter((order) => order.payment_method !== "cashfree" || order.payment_status === "paid").map(publicOrder) });
     }
     const guestHash = !user ? await getGuestOrderHash() : null;
     if (!user && !guestHash) return orderId ? NextResponse.json({ error: "Order not found" }, { status: 404 }) : NextResponse.json({ orders: [] });
-    let query = (user ? session : getSupabaseAdminClient()!).from("orders").select("*, items:order_items(*), events:order_events(*)").order("placed_at", { ascending: false });
+    let query = (user ? session : getSupabaseAdminClient()!).from("orders").select(ORDER_SELECT).order("placed_at", { ascending: false });
     if (!user) query = query.eq("guest_session_hash", guestHash);
     if (orderId) {
       if (orderId.startsWith("BB-")) query = query.eq("order_no", orderId);
@@ -326,13 +344,16 @@ export async function POST(req: NextRequest) {
       ],
     };
 
+    const outletSummary = toOrderOutletSummary(outlet);
+
     if (sb) {
       const { data, error } = await sb.rpc(paymentMethod === "cashfree" ? "create_cashfree_order_atomic" : "create_order_atomic", {
         order_payload: { ...newOrder, guest_session_hash: guestHash, ...(paymentMethod === "cashfree" ? { payment_environment: cashfreeConfig().mode } : {}) },
         request_key: idempotencyKey || randomUUID(),
       });
       if (error) throw error;
-      return NextResponse.json({ order: publicOrder(data) }, { status: 201 });
+      const placedOrder = data && typeof data === "object" ? { ...data, outlet: outletSummary } : data;
+      return NextResponse.json({ order: publicOrder(placedOrder) }, { status: 201 });
     }
     store.orders.unshift(newOrder);
     if (idempotencyKey) {
@@ -340,7 +361,7 @@ export async function POST(req: NextRequest) {
     }
     writeLocalStore(store);
 
-    return NextResponse.json({ order: newOrder }, { status: 201 });
+    return NextResponse.json({ order: { ...newOrder, outlet: outletSummary } }, { status: 201 });
   } catch (err) {
     console.error("Create order error:", err);
     return NextResponse.json(

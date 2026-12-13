@@ -13,7 +13,7 @@ src/context/AppContext.tsx · customer outlet/cart/auth/address state; sensitive
 src/components/layout/GlobalHeader.tsx · navigation; duplicate stores link fixed locally · verified@2026-10-23
 src/components/menu/OrderMenuClient.tsx · menu/realtime; visible guarded 15s polling · verified@2026-10-23
 src/app/api/menu/route.ts · public menu GET, authorized merchant PATCH · verified@2026-10-23
-src/app/api/orders/route.ts · order validation, identity, atomic RPC call · verified@2026-10-23
+src/app/api/orders/route.ts · order validation, identity, atomic RPC call, outlet summary join · verified@2026-12-14
 src/app/api/orders/[id]/status/route.ts · authorized status transitions; dead code removed · verified@2026-10-23
 src/app/api/auth/otp/route.ts · OTP send/verify, consent, security challenge · verified@2026-10-23
 src/components/stores/StoreFinder.tsx · nearest-store location flow · verified@2026-10-23
@@ -42,7 +42,7 @@ tests/order-placement.test.cjs · COD/coins dependency, fee boundaries, quote pa
 
 src/lib/order-rider.ts · validates rider contact; encodes/reads atomic handover event notes · verified@2026-10-24
 src/app/api/orders/[id]/status/route.ts · validates manual rider details and passes transaction note · verified@2026-10-24
-src/app/track/[orderId]/page.tsx · reads assigned rider contact for customer call link · verified@2026-10-24
+src/app/track/[orderId]/page.tsx · live order tracking, rider contact, dynamic order outlet & menu link · verified@2026-12-14
 src/lib/order-alert.ts · Happy Bell synth chain, wake/vibrate/title alerts, OS notifications · verified@2026-12-05
 src/app/merchant/page.tsx · Happy Bell order alarm + popup notification controls · verified@2026-12-05
 src/lib/print-receipt.ts · 80mm KOT/Bill visibility, short tokens, IST timestamp helpers · verified@2026-12-05
@@ -66,3 +66,4 @@ src/app/api/menu/image/route.ts · Staff-authorized image upload to Supabase Sto
 src/components/merchant/AddonGroupsEditor.tsx · Reusable merchant custom add-on groups and options editor UI · verified@2026-12-11
 src/lib/location-search.ts · Pincode/locality outlet matcher + Mapbox/Nominatim geocoding fallback · verified@2026-12-11
 tests/customer-audit-fixes.test.cjs · Unit & contract tests for geocoding, closed-store guards, ratings, customer nav · verified@2026-12-11
+tests/order-tracking-outlet.test.cjs · Regression tests for order API outlet join and tracking outlet resolution · verified@2026-12-14
