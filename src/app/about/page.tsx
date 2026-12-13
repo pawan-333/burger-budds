@@ -2,11 +2,10 @@ import React from "react";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata = pageMetadata("About Burger Budds | Burgers in Gwalior", "Discover Burger Budds in Gwalior and our passion for freshly prepared smash burgers, paneer burgers, crispy fries and thick shakes.", "/about");
-import Link from "next/link";
-import { Flame, Heart, ShieldCheck, Utensils } from "lucide-react";
+import { Flame, Heart, ShieldCheck } from "lucide-react";
 import { GlobalHeader } from "@/components/layout/GlobalHeader";
 import { GlobalFooter } from "@/components/layout/GlobalFooter";
-import { DEFAULT_OUTLET_SLUG } from "@/lib/seed-data";
+import { AboutOutletCta } from "@/components/layout/StoreAwareLinks";
 
 export default function AboutPage() {
   return (
@@ -26,13 +25,7 @@ export default function AboutPage() {
             thickest Belgian chocolate shakes for Gwalior&apos;s food lovers.
           </p>
           <div>
-            <Link
-              href={`/order/${DEFAULT_OUTLET_SLUG}`}
-              className="min-h-[44px] px-6 py-2.5 rounded-xs bg-brand-primary hover:bg-brand-primaryHover text-text-onPrimary font-extrabold text-sm inline-flex items-center gap-2 shadow-1"
-            >
-              <Utensils className="w-4 h-4" />
-              <span>Order Now from Vinay Nagar Outlet</span>
-            </Link>
+            <AboutOutletCta />
           </div>
         </section>
 

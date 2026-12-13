@@ -2,10 +2,10 @@ import React from "react";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata = pageMetadata("Burger Budds Gallery | Burgers, Fries & Shakes", "Explore the Burger Budds food gallery with smash burgers, paneer burgers, crinkle fries and shakes. Browse our Gwalior menu and order online.", "/gallery");
-import Link from "next/link";
 import { GlobalHeader } from "@/components/layout/GlobalHeader";
 import { GlobalFooter } from "@/components/layout/GlobalFooter";
-import { DEFAULT_OUTLET_SLUG, SEED_ITEMS } from "@/lib/seed-data";
+import { GalleryMenuLink } from "@/components/layout/StoreAwareLinks";
+import { SEED_ITEMS } from "@/lib/seed-data";
 
 export default function GalleryPage() {
   return (
@@ -20,12 +20,7 @@ export default function GalleryPage() {
               crinkle fries.
             </p>
           </div>
-          <Link
-            href={`/order/${DEFAULT_OUTLET_SLUG}`}
-            className="min-h-[44px] px-5 py-2 rounded-xs bg-brand-primary text-text-onPrimary font-extrabold text-xs sm:text-sm inline-flex items-center"
-          >
-            Order Full Menu →
-          </Link>
+          <GalleryMenuLink />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">

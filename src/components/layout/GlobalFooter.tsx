@@ -6,7 +6,8 @@ import { MapPin, Phone, ShieldCheck } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
 export function GlobalFooter() {
-  const { activeOutlet } = useApp();
+  const { activeOutlet, lockedOutletSlug } = useApp();
+  const currentOutletSlug = lockedOutletSlug || activeOutlet.slug;
   return (
     <footer className="bg-brand-secondary text-text-onSecondary mt-16 border-t border-text-onSecondary/15">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-4 gap-8">
@@ -49,7 +50,7 @@ export function GlobalFooter() {
           <ul className="space-y-2 text-xs font-semibold">
             <li>
               <Link
-                href={`/order/${activeOutlet.slug}`}
+                href={`/order/${currentOutletSlug}`}
                 className="hover:underline"
               >
                 Order Online Menu
@@ -60,11 +61,13 @@ export function GlobalFooter() {
                 About Us
               </Link>
             </li>
-            <li>
-              <Link href="/stores" className="hover:underline">
-                Store Locator (Gwalior)
-              </Link>
-            </li>
+            {!lockedOutletSlug && (
+              <li>
+                <Link href="/stores" className="hover:underline">
+                  Store Locator (Gwalior)
+                </Link>
+              </li>
+            )}
             <li>
               <Link href="/gallery" className="hover:underline">
                 Food & Store Gallery

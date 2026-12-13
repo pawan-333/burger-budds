@@ -4,6 +4,7 @@ import { pageMetadata } from "@/lib/seo";
 export const metadata = pageMetadata("Burger Budds FAQs | Ordering & Delivery Help", "Find answers to common questions about Burger Budds online ordering, delivery and customer support in Gwalior.", "/faqs");
 import { GlobalHeader } from "@/components/layout/GlobalHeader";
 import { GlobalFooter } from "@/components/layout/GlobalFooter";
+import { FaqsDeliveryRadiusText } from "@/components/layout/StoreAwareLinks";
 
 export default function FaqsPage() {
   return (
@@ -16,10 +17,7 @@ export default function FaqsPage() {
             <h2 className="text-sm font-extrabold">
               What is the delivery radius for Burger Budds Gwalior?
             </h2>
-            <p className="text-xs text-text-secondary">
-              We deliver within a 5.0 km radius of our Vinay Nagar Sector 3
-              outlet to ensure every burger arrives piping hot and crispy.
-            </p>
+            <FaqsDeliveryRadiusText />
           </div>
           <div className="p-5 rounded-md bg-surface-base border border-border-subtle shadow-card space-y-1">
             <h2 className="text-sm font-extrabold">

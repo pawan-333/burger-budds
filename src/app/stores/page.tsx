@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, Clock, MapPin, Navigation, Phone, ShoppingBag, Truck, Utensils } from "lucide-react";
 import { GlobalHeader } from "@/components/layout/GlobalHeader";
 import { GlobalFooter } from "@/components/layout/GlobalFooter";
+import { StoreLocatorContent } from "@/components/stores/StoreLocatorContent";
 import { BADAGAON_OUTLET, SEED_OUTLET } from "@/lib/seed-data";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { pageMetadata } from "@/lib/seo";
@@ -23,6 +24,7 @@ export default async function StoreLocatorPage() {
   }
   return <div className="min-h-screen flex flex-col bg-surface-page text-text-primary">
     <GlobalHeader />
+    <StoreLocatorContent>
     <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div><p className="text-xs font-extrabold tracking-[0.18em] uppercase text-brand-secondary mb-2">Your neighbourhood burger spot</p><h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">Good food. <span className="text-brand-secondary">Closer to you.</span></h1><p className="mt-3 text-text-secondary">Choose your Burger Budds store. Fresh burgers, your way.</p></div>
@@ -51,6 +53,8 @@ export default async function StoreLocatorPage() {
         })}</div>
         <aside className="rounded-2xl overflow-hidden border border-border-subtle bg-surface-base lg:sticky lg:top-24"><div className="p-5"><h2 className="font-extrabold text-lg">Find us in Gwalior</h2><p className="text-sm text-text-secondary mt-1">A fresh bite is just around the corner.</p></div><iframe title="Burger Budds stores in Gwalior" src="https://maps.google.com/maps?q=Burger%20Budds%20Gwalior&t=&z=12&ie=UTF8&iwloc=&output=embed" className="w-full h-[320px] lg:h-[390px] border-0" loading="lazy" referrerPolicy="no-referrer-when-downgrade" /><div className="p-5 flex items-center gap-3"><Utensils className="w-5 h-5 text-brand-secondary" aria-hidden="true" /><p className="text-sm text-text-secondary">Made fresh. Delivered locally.<br /><strong className="text-text-primary">Or swing by for pickup.</strong></p></div></aside>
       </div>
-    </main><GlobalFooter />
+    </main>
+    </StoreLocatorContent>
+    <GlobalFooter />
   </div>;
 }

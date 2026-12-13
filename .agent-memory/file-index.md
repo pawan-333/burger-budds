@@ -67,3 +67,9 @@ src/components/merchant/AddonGroupsEditor.tsx · Reusable merchant custom add-on
 src/lib/location-search.ts · Pincode/locality outlet matcher + Mapbox/Nominatim geocoding fallback · verified@2026-12-11
 tests/customer-audit-fixes.test.cjs · Unit & contract tests for geocoding, closed-store guards, ratings, customer nav · verified@2026-12-11
 tests/order-tracking-outlet.test.cjs · Regression tests for order API outlet join and tracking outlet resolution · verified@2026-12-14
+src/lib/qr-code.ts · Zero-dependency ISO/IEC 18004 QR matrix and SVG encoder (Byte mode, EC M) · verified@2026-12-14
+src/lib/qr-lock.ts · QR outlet slug lock extraction, route redirect guards, and store QR URL helper · verified@2026-12-14
+src/app/badagaon/route.ts · Direct /badagaon QR entry redirect to Badagaon menu with ?qr=1 lock · verified@2026-12-14
+src/components/merchant/OutletQrCard.tsx · Merchant Store Controls QR preview with printable PNG poster and SVG download · verified@2026-12-14
+src/components/layout/StoreAwareLinks.tsx · Client outlet-aware CTA/contact/radius links for static info pages · verified@2026-12-14
+tests/qr-store-lock.test.cjs · Round-trip QR decode, /badagaon redirect, lock guard, and UI contract tests · verified@2026-12-14

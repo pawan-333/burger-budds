@@ -49,6 +49,7 @@ import { collectionLabel } from "@/lib/payment-collection";
 import { getAutoDiscountRule } from "@/lib/pricing";
 import { RegisteredRiderPicker } from "@/components/merchant/RegisteredRiderPicker";
 import { AddonGroupsEditor } from "@/components/merchant/AddonGroupsEditor";
+import { OutletQrCard } from "@/components/merchant/OutletQrCard";
 import {
   isStandardSyntheticAddonGroup,
   type MenuDiet,
@@ -1955,6 +1956,7 @@ export default function MerchantAppPage() {
 
         {/* SCREEN 3: STORE CONTROLS */}
         {activeScreen === "controls" && (
+          <div className="space-y-6">
           <fieldset disabled={savingControls} aria-busy={savingControls} className="grid grid-cols-1 md:grid-cols-2 gap-6 disabled:opacity-60">
             <section className="rounded-md bg-surface-base border border-border-subtle p-5 shadow-card space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2151,6 +2153,8 @@ export default function MerchantAppPage() {
               )}
             </section>
           </fieldset>
+          <OutletQrCard outlet={outlet} />
+          </div>
         )}
 
         {/* SCREEN 4: BASIC REPORTS & CSV EXPORT */}

@@ -8,7 +8,7 @@ import { useApp } from "@/context/AppContext";
 import type { OrderRecord } from "@/types/database";
 
 export default function TrackOrdersPage() {
-  const { activeOutlet } = useApp();
+  const { activeOutlet, lockedOutletSlug } = useApp();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [search, setSearch] = useState("");
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -72,12 +72,14 @@ export default function TrackOrdersPage() {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-5 pt-2">
-          <Link href={`/order/${activeOutlet.slug}`} className="inline-flex min-h-[44px] items-center font-bold text-brand-secondary hover:underline">
+          <Link href={`/order/${lockedOutletSlug || activeOutlet.slug}`} className="inline-flex min-h-[44px] items-center font-bold text-brand-secondary hover:underline">
             Browse Menu ({activeOutlet.area})
           </Link>
-          <Link href="/stores" className="inline-flex min-h-[44px] items-center font-bold text-text-secondary hover:text-brand-secondary hover:underline">
-            Change Store
-          </Link>
+          {!lockedOutletSlug && (
+            <Link href="/stores" className="inline-flex min-h-[44px] items-center font-bold text-text-secondary hover:text-brand-secondary hover:underline">
+              Change Store
+            </Link>
+          )}
         </div>
       </main>
       <GlobalFooter />

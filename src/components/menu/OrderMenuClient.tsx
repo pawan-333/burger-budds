@@ -55,6 +55,7 @@ export function OrderMenuClient({
   initialCoupons,
 }: OrderMenuClientProps) {
   const {
+    lockedOutletSlug,
     selectOutlet,
     cartId,
     orderType,
@@ -344,9 +345,11 @@ export function OrderMenuClient({
               <span>
                 This outlet is currently closed ({outletStatus.label}). Browse the menu below — ordering opens during store hours.
               </span>
-              <Link href="/stores" className="underline font-extrabold text-status-error">
-                Check other stores
-              </Link>
+              {!lockedOutletSlug && (
+                <Link href="/stores" className="underline font-extrabold text-status-error">
+                  Check other stores
+                </Link>
+              )}
             </div>
           )}
 

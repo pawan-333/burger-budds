@@ -9,9 +9,10 @@ export function StoreFinder(){
  const locationRequest=useRef<AbortController|null>(null);
  const [locating,setLocating]=useState(false);
  useEffect(()=>()=>locationRequest.current?.abort(),[]);
- const router=useRouter();const {savedAddresses,selectOutlet,selectAddress}=useApp();
+ const router=useRouter();const {savedAddresses,selectOutlet,selectAddress,lockedOutletSlug}=useApp();
  const [query,setQuery]=useState(''),[message,setMessage]=useState(''),[found,setFound]=useState<Outlet|null>(null),[count,setCount]=useState(3),[busy,setBusy]=useState(false);
  useEffect(()=>{if(!found)return;const t=setTimeout(()=>{if(count<=1){selectOutlet(found);router.push('/order/'+found.slug);}else setCount(count-1);},1000);return()=>clearTimeout(t);},[found,count,router,selectOutlet]);
+ if(lockedOutletSlug) return null;
  async function locate(lat:number,lng:number){setBusy(true);setFound(null);try{const r=await fetch('/api/serviceability',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lat,lng})});const d=await r.json();setMessage(d.message||d.error);if(d.serviceable){setCount(3);setFound(d.outlet);}}catch{setMessage('Unable to check location. Try again.');}finally{setBusy(false);}}
  async function useCurrentLocation(){
  if(locationRequest.current)return;

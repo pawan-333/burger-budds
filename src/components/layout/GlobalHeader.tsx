@@ -27,6 +27,7 @@ export function GlobalHeader({ totalMenuItems = 10 }: GlobalHeaderProps) {
   const router = useRouter();
   const {
     activeOutlet,
+    lockedOutletSlug,
     cartId,
     totalItemsCount,
     cartSubtotal,
@@ -76,7 +77,7 @@ export function GlobalHeader({ totalMenuItems = 10 }: GlobalHeaderProps) {
         setIsListening(false);
         setVoiceMessage(null);
         if (!pathname.startsWith("/order")) {
-          router.push(`/order/${activeOutlet.slug}`);
+          router.push(`/order/${lockedOutletSlug || activeOutlet.slug}`);
         }
       };
 
@@ -96,13 +97,20 @@ export function GlobalHeader({ totalMenuItems = 10 }: GlobalHeaderProps) {
     }
   };
 
-  const navLinks = [
-    { href: "/", label: "Home" },
-    { href: "/about", label: "About Us" },
-    { href: "/stores", label: "Store Locator / Change outlet" },
-    { href: `/order/${activeOutlet.slug}`, label: "Order Now" },
-    { href: "/gallery", label: "Gallery" },
-  ];
+  const currentOutletSlug = lockedOutletSlug || activeOutlet.slug;
+  const navLinks = lockedOutletSlug
+    ? [
+        { href: `/order/${currentOutletSlug}`, label: "Order Menu" },
+        { href: "/about", label: "About Us" },
+        { href: "/gallery", label: "Gallery" },
+      ]
+    : [
+        { href: "/", label: "Home" },
+        { href: "/about", label: "About Us" },
+        { href: "/stores", label: "Store Locator / Change outlet" },
+        { href: `/order/${currentOutletSlug}`, label: "Order Now" },
+        { href: "/gallery", label: "Gallery" },
+      ];
 
   return (
     <header className="sticky top-0 z-40 bg-brand-secondary text-text-onSecondary shadow-card">
@@ -122,7 +130,7 @@ export function GlobalHeader({ totalMenuItems = 10 }: GlobalHeaderProps) {
 
         {/* Brand Logo */}
         <Link
-          href={`/order/${activeOutlet.slug}`}
+          href={`/order/${currentOutletSlug}`}
           className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary rounded-xs py-1"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -359,18 +367,20 @@ export function GlobalHeader({ totalMenuItems = 10 }: GlobalHeaderProps) {
 
             <div className="pt-6 border-t border-text-onSecondary/15 space-y-3">
               <Link
-                href={`/order/${activeOutlet.slug}`}
+                href={`/order/${currentOutletSlug}`}
                 className="w-full min-h-[44px] rounded-xs border-2 border-text-onSecondary text-text-onSecondary font-bold text-sm flex items-center justify-center hover:bg-brand-secondaryDark transition duration-fast"
               >
                 Order Online
               </Link>
-              <Link
-                href="/stores"
-                className="w-full min-h-[44px] rounded-xs bg-brand-primary text-text-onPrimary font-extrabold text-sm flex items-center justify-center gap-2 shadow-1 hover:bg-brand-primaryHover transition duration-fast"
-              >
-                <MapPin className="w-4 h-4" />
-                <span>Find Nearest Store</span>
-              </Link>
+              {!lockedOutletSlug && (
+                <Link
+                  href="/stores"
+                  className="w-full min-h-[44px] rounded-xs bg-brand-primary text-text-onPrimary font-extrabold text-sm flex items-center justify-center gap-2 shadow-1 hover:bg-brand-primaryHover transition duration-fast"
+                >
+                  <MapPin className="w-4 h-4" />
+                  <span>Find Nearest Store</span>
+                </Link>
+              )}
               <a
                 href={activeOutlet.phone ? `tel:${activeOutlet.phone}` : "/contact"}
                 className="w-full min-h-[44px] rounded-xs bg-brand-secondaryDark text-text-onSecondary font-semibold text-sm flex items-center justify-center gap-2"

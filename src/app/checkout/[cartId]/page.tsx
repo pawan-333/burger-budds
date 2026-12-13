@@ -44,6 +44,7 @@ export default function CheckoutPage() {
   const router = useRouter();
   const {
     hydrated,
+    lockedOutletSlug,
     activeOutlet,
     orderType,
     setOrderType,
@@ -340,9 +341,11 @@ export default function CheckoutPage() {
               <span>
                 {outletForPricing.name} is currently closed ({outletStatus.label}). New orders are paused until the store reopens.
               </span>
-              <Link href="/stores" className="underline font-extrabold text-status-error">
-                Check open stores
-              </Link>
+              {!lockedOutletSlug && (
+                <Link href="/stores" className="underline font-extrabold text-status-error">
+                  Check open stores
+                </Link>
+              )}
             </div>
           )}
           {/* Desktop: Two Columns (Left: Items/Upsell/Savings, Right: Delivery + Bill + CTA) */}

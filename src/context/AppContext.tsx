@@ -8,6 +8,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Address,
   CartAddonSelection,
@@ -21,6 +22,12 @@ import {
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { verifyEmailOtp } from "@/lib/supabase/email-auth";
 import type { User } from "@supabase/supabase-js";
+import {
+  QR_LOCK_STORAGE_KEY,
+  extractQrLockSlug,
+  getLockedRedirectPath,
+  isValidOutletSlug,
+} from "@/lib/qr-lock";
 
 import { SEED_OUTLET } from "@/lib/seed-data";
 interface AddToCartInput {
@@ -33,6 +40,7 @@ interface AddToCartInput {
 
 interface AppContextValue {
   hydrated: boolean;
+  lockedOutletSlug: string | null;
   activeOutlet: Outlet;
   selectOutlet: (outlet: Outlet) => void;
   cartId: string;
@@ -127,13 +135,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState<boolean>(false);
 
+  const pathname = usePathname() || "/";
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [hydrated, setHydrated] = useState<boolean>(false);
+  const [lockedOutletSlug, setLockedOutletSlug] = useState<string | null>(null);
   const selectOutlet = useCallback((next: Outlet) => {
     if (!hydrated) return;
+    if (lockedOutletSlug && next.slug !== lockedOutletSlug) return;
     if (activeOutlet.id !== next.id) { setCartItems([]); setCouponCode(null); setSpecialInstructions(""); }
     setActiveOutlet(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
-  }, [activeOutlet.id, hydrated]);
+  }, [activeOutlet.id, hydrated, lockedOutletSlug]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let effectiveLock: string | null = null;
+    try {
+      const fromQuery = extractQrLockSlug(pathname, window.location.search);
+      if (fromQuery) {
+        sessionStorage.setItem(QR_LOCK_STORAGE_KEY, fromQuery);
+        effectiveLock = fromQuery;
+      } else {
+        const stored = sessionStorage.getItem(QR_LOCK_STORAGE_KEY);
+        if (isValidOutletSlug(stored)) effectiveLock = stored;
+      }
+    } catch {
+      const fromQuery = extractQrLockSlug(pathname, window.location.search);
+      if (fromQuery) effectiveLock = fromQuery;
+    }
+    setLockedOutletSlug((prev) => (prev === effectiveLock ? prev : effectiveLock));
+    const redirectTarget = getLockedRedirectPath(
+      pathname,
+      window.location.search,
+      effectiveLock
+    );
+    if (redirectTarget && redirectTarget !== pathname) {
+      router.replace(redirectTarget);
+    }
+  }, [pathname, router]);
 
   useEffect(() => {
     try {
@@ -482,6 +521,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppContextValue>(
     () => ({
       hydrated,
+      lockedOutletSlug,
       activeOutlet, selectOutlet,
       cartId,
       orderType,
@@ -528,6 +568,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       hydrated,
+      lockedOutletSlug,
       activeOutlet, selectOutlet,
       cartId,
       orderType,
